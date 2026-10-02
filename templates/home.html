@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}Apuntes recientes | Apuntes U{% endblock %}
+
+{% block content %}
+  <section class="mb-4">
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
+      <div>
+        <h1 class="au-hero-title mb-2">{% if busqueda %}Resultados de la busqueda{% else %}Apuntes recientes{% endif %}</h1>
+        <p class="au-lead mb-0">
+          {% if busqueda %}
+            {{ page_obj.paginator.count }} resultado{{ page_obj.paginator.count|pluralize:"s" }} para &ldquo;{{ busqueda }}&rdquo;.
+          {% else %}
+            Material de estudio compartido por la comunidad.
+          {% endif %}
+        </p>
+      </div>
+      {% if user.is_authenticated %}
+        <a class="btn btn-primary flex-shrink-0" href="{% url 'apunte_nuevo' %}">
+          <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Compartir un apunte
+        </a>
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="row g-4">
+    {% for apunte in apuntes %}
+      <div class="col-12 col-md-6 col-lg-4">
+        <article class="card card-hover h-100">
+          <div class="card-body d-flex flex-column p-4">
+            <p class="mb-3">
+              <span class="au-badge-materia">{{ apunte.materia.nombre }}</span>
+              <span class="text-secondary small ms-2">{{ apunte.materia.codigo }}</span>
+            </p>
+
+            <h2 class="h5 card-title mb-2">
+              <a class="stretched-link text-body text-decoration-none" href="{% url 'apunte_detail' apunte.pk %}">
+                {{ apunte.titulo }}
+              </a>
+            </h2>
+
+            <p class="text-secondary small mb-4">{{ apunte.descripcion|truncatewords:22 }}</p>
+
+            <div class="d-flex align-items-center gap-2 mt-auto">
+              <span class="au-avatar" aria-hidden="true">{{ apunte.usuario.username|first|upper }}</span>
+              <div class="small lh-sm">
+                <div class="fw-semibold">{{ apunte.usuario.get_full_name|default:apunte.usuario.username }}</div>
+                <div class="text-secondary">{{ apunte.fecha_creacion|date:"d/m/Y" }}</div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    {% empty %}
+      <div class="col-12">
+        <div class="card">
+          <div class="card-body text-center py-5">
+            <i class="bi bi-search fs-1 text-secondary" aria-hidden="true"></i>
+            <h2 class="h5 mt-3">
+              {% if busqueda %}No encontramos apuntes{% else %}Todavia no hay apuntes publicados{% endif %}
+            </h2>
+            <p class="text-secondary mb-4">
+              {% if busqueda %}
+                Proba con otro titulo o con el nombre de la materia.
+              {% else %}
+                Sé la primera persona en compartir material de estudio.
+              {% endif %}
+            </p>
+            {% if busqueda %}
+              <a class="btn btn-outline-primary" href="{% url 'home' %}">Ver todos los apuntes</a>
+            {% elif user.is_authenticated %}
+              <a class="btn btn-primary" href="{% url 'apunte_nuevo' %}">Subir el primero</a>
+            {% else %}
+              <a class="btn btn-primary" href="{% url 'registro' %}">Crear cuenta</a>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% if page_obj.has_other_pages %}
+    <nav class="mt-5" aria-label="Paginacion de apuntes">
+      <ul class="pagination justify-content-center mb-0">
+        <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
+          {% if page_obj.has_previous %}
+            <a class="page-link" href="?{% if busqueda %}q={{ busqueda|urlencode }}&amp;{% endif %}page={{ page_obj.previous_page_number }}" aria-label="Pagina anterior">
+              <i class="bi bi-chevron-left" aria-hidden="true"></i>
+            </a>
+          {% else %}
+            <span class="page-link" aria-hidden="true"><i class="bi bi-chevron-left"></i></span>
+          {% endif %}
+        </li>
+        {% for numero in page_obj.paginator.page_range %}
+          {% if numero == page_obj.number %}
+            <li class="page-item active" aria-current="page"><span class="page-link">{{ numero }}</span></li>
+          {% else %}
+            <li class="page-item">
+              <a class="page-link" href="?{% if busqueda %}q={{ busqueda|urlencode }}&amp;{% endif %}page={{ numero }}">{{ numero }}</a>
+            </li>
+          {% endif %}
+        {% endfor %}
+        <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
+          {% if page_obj.has_next %}
+            <a class="page-link" href="?{% if busqueda %}q={{ busqueda|urlencode }}&amp;{% endif %}page={{ page_obj.next_page_number }}" aria-label="Pagina siguiente">
+              <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            </a>
+          {% else %}
+            <span class="page-link" aria-hidden="true"><i class="bi bi-chevron-right"></i></span>
+          {% endif %}
+        </li>
+      </ul>
+    </nav>
+  {% endif %}
+{% endblock %}

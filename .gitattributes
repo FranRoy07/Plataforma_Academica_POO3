@@ -1,0 +1,18 @@
+# Normalizar fin de linea en el repositorio.
+* text=auto
+
+*.py    text diff=python
+*.html  text diff=html
+*.css   text diff=css
+*.js    text diff=js
+*.json  text
+*.yml   text
+*.txt   text
+*.md    text
+
+# Los .bat deben seguir siendo CRLF para que corran en Windows.
+*.bat   text eol=crlf
+
+# Los .bat y el launcher de OpenCode son de la maquina, no del repo.
+*.bat   -text
+abrir_opencode.bat linguist-vendored

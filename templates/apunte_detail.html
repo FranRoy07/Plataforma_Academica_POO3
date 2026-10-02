@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load apuntes_extras %}
+
+{% block title %}{{ apunte.titulo }} | Apuntes U{% endblock %}
+
+{% block content %}
+  <article class="row justify-content-center">
+    <div class="col-12 col-lg-9">
+      <nav aria-label="Ruta de navegacion" class="mb-3">
+        <a class="btn btn-sm btn-link text-decoration-none px-0" href="{% url 'home' %}">
+          <i class="bi bi-arrow-left" aria-hidden="true"></i> Volver a los apuntes
+        </a>
+      </nav>
+
+      <div class="card">
+        <div class="card-body p-4 p-lg-5">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <span class="au-badge-materia">{{ apunte.materia.nombre }}</span>
+            <span class="text-secondary small">{{ apunte.materia.codigo }}</span>
+            {% if apunte.profesor %}
+              <span class="text-secondary small">&middot; Profesor/a: {{ apunte.profesor }}</span>
+            {% endif %}
+          </div>
+
+          <h1 class="au-hero-title mb-3">{{ apunte.titulo }}</h1>
+
+          <div class="d-flex align-items-center gap-2 mb-4 pb-4 border-bottom">
+            <span class="au-avatar" aria-hidden="true">{{ apunte.usuario.username|first|upper }}</span>
+            <div class="small lh-sm">
+              <div class="fw-semibold">{{ apunte.usuario.get_full_name|default:apunte.usuario.username }}</div>
+              <div class="text-secondary">Publicado el {{ apunte.fecha_creacion|date:"d/m/Y" }}</div>
+            </div>
+          </div>
+
+          <div class="fs-5">{{ apunte.descripcion|linebreaks }}</div>
+
+          {% with embed=apunte.url_youtube|youtube_embed %}
+            {% if embed %}
+              <div class="ratio ratio-16x9 my-4 rounded overflow-hidden">
+                <iframe src="{{ embed }}" title="Video relacionado: {{ apunte.titulo }}"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>
+              </div>
+            {% endif %}
+          {% endwith %}
+
+          <div class="d-flex flex-wrap gap-2 mt-4">
+            <a class="btn btn-primary" href="{{ apunte.archivo.url }}" download>
+              <i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> Descargar PDF
+            </a>
+            <a class="btn btn-outline-secondary" href="{% url 'home' %}">Ver otros apuntes</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </article>
+{% endblock %}

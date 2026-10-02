@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Pagina no encontrada | Apuntes U{% endblock %}
+
+{% block content %}
+  <div class="row justify-content-center text-center py-5">
+    <div class="col-12 col-md-8 col-lg-6">
+      <i class="bi bi-compass fs-1 text-secondary" aria-hidden="true"></i>
+      <h1 class="au-hero-title mt-3 mb-2">404</h1>
+      <p class="au-lead mb-4">No encontramos la pagina que estabas buscando.</p>
+      <a class="btn btn-primary" href="{% url 'home' %}">Volver al inicio</a>
+    </div>
+  </div>
+{% endblock %}
