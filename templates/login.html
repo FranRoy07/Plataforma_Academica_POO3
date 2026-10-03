@@ -13,8 +13,7 @@
             <p class="text-secondary small mb-0">Accedé para compartir tus apuntes.</p>
           </div>
 
-          {# novalidate: sin esto el navegador bloquea el envio de campos vacios
-             y el usuario nunca ve el mensaje de Django. #}
+          {# novalidate: sin esto el navegador bloquea el envio de campos vacios y nunca se ve el mensaje de Django. #}
           <form method="post" novalidate>
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ next }}">

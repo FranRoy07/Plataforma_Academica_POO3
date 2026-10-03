@@ -1,11 +1,13 @@
 import re
 from io import StringIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.template import Context, Template
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from .models import Apunte, Materia, Profesor, UsuarioCustom
@@ -51,6 +53,27 @@ class DatosDePruebaMixin:
             usuario=self.user,
             materia=self.materia,
         )
+
+
+class PlantillasSanidadTests(SimpleTestCase):
+    """Chequeos sobre los archivos de templates, sin tocar la base de datos."""
+
+    def test_no_hay_comentarios_django_multilinea(self):
+        # El lexer de Django usa r"{#.*?#}" y el punto NO matchea \n. Un comentario
+        # de dos lineas no se reconoce, se escapa y aparece como texto literal en
+        # el HTML: ya rompio la navbar y los formularios de acceso tres veces.
+        #
+        # Regla: toda linea que abre "{#" tiene que cerrarla en la misma linea.
+        offending = []
+        for ruta in sorted(Path(settings.BASE_DIR / "templates").rglob("*.html")):
+            for numero, linea in enumerate(
+                ruta.read_text(encoding="utf-8").splitlines(), start=1
+            ):
+                if "{#" in linea and "#}" not in linea:
+                    relativa = ruta.relative_to(settings.BASE_DIR)
+                    offending.append(f"{relativa}:{numero}")
+
+        self.assertEqual(offending, [], offending)
 
 
 class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
@@ -154,6 +177,16 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         response = self.client.get(reverse("login"))
 
         self.assertContains(response, "novalidate")
+
+    def test_el_html_renderizado_no_muestra_sintaxis_de_template(self):
+        # El testigo de que no se escapo ninguna etiqueta {# #} ni {% %}.
+        for nombre in ("home", "login", "registro"):
+            with self.subTest(vista=nombre):
+                html = self.client.get(reverse(nombre)).content.decode()
+
+                self.assertNotIn("{#", html)
+                self.assertNotIn("#}", html)
+                self.assertNotIn("{%", html)
 
     def test_registration_password_labels_stay_spanish_with_errors(self):
         # El label lo captura el BoundField al crearse, asi que un form con

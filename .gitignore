@@ -21,7 +21,6 @@ db.sqlite3
 !.env.example
 .vscode/
 .idea/
-.env.example
 
 # Test and tooling output
 .coverage

@@ -11,8 +11,8 @@
 *.md    text
 
 # Los .bat deben seguir siendo CRLF para que corran en Windows.
+# Ojo: la regla tiene que ser "text eol=crlf". Un "*.bat -text" puesto despues
+# anula esta linea (gana la ultima coincidencia) y los .bat quedan como
+# binarios, sin conversion de fin de linea.
 *.bat   text eol=crlf
-
-# Los .bat y el launcher de OpenCode son de la maquina, no del repo.
-*.bat   -text
 abrir_opencode.bat linguist-vendored
