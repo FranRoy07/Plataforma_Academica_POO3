@@ -1,0 +1,351 @@
+/* Apuntes U - capa de estilo propia sobre Bootstrap 5.3.
+   Bootstrap sigue siendo la fuente de verdad; aqui solo se ajusta lo que
+   Bootstrap no trae: color de marca, tipografia fluida, foco y movimiento. */
+
+:root {
+  --au-brand: #4f46e5;
+  --au-brand-rgb: 79, 70, 229;
+  --au-brand-hover: #4338ca;
+  --au-surface: #ffffff;
+  --au-surface-soft: #f7f7fb;
+  --au-border: rgba(15, 23, 42, 0.10);
+  --au-muted: #5b6474;
+  --au-radius: 1rem;
+  --au-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
+  --au-shadow-hover: 0 2px 4px rgba(15, 23, 42, 0.06), 0 16px 40px rgba(15, 23, 42, 0.10);
+  --au-transition: 180ms cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+[data-bs-theme="dark"] {
+  --au-brand: #818cf8;
+  --au-brand-rgb: 129, 140, 248;
+  --au-brand-hover: #a5b4fc;
+  --au-surface: #171922;
+  --au-surface-soft: #1f2130;
+  --au-border: rgba(255, 255, 255, 0.10);
+  --au-muted: #a1a8b8;
+  --au-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --au-shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.4), 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- Marca ---------- */
+
+.btn-primary {
+  --bs-btn-bg: var(--au-brand);
+  --bs-btn-border-color: var(--au-brand);
+  --bs-btn-hover-bg: var(--au-brand-hover);
+  --bs-btn-hover-border-color: var(--au-brand-hover);
+  --bs-btn-active-bg: var(--au-brand-hover);
+  --bs-btn-active-border-color: var(--au-brand-hover);
+  --bs-btn-disabled-bg: var(--au-brand);
+  --bs-btn-disabled-border-color: var(--au-brand);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--au-brand);
+  --bs-btn-border-color: var(--au-brand);
+  --bs-btn-hover-bg: var(--au-brand);
+  --bs-btn-hover-border-color: var(--au-brand);
+  --bs-btn-active-bg: var(--au-brand);
+  --bs-btn-active-border-color: var(--au-brand);
+}
+
+.text-primary { color: var(--au-brand) !important; }
+.bg-primary-subtle { background-color: rgba(var(--au-brand-rgb), 0.10) !important; }
+.border-primary-subtle { border-color: rgba(var(--au-brand-rgb), 0.25) !important; }
+
+.app-navbar {
+  background-color: var(--au-brand) !important;
+  box-shadow: var(--au-shadow);
+}
+
+[data-bs-theme="dark"] .app-navbar {
+  background-color: rgba(var(--au-brand-rgb), 0.14) !important;
+  border-bottom: 1px solid var(--au-border);
+}
+
+/* ---------- Botones de la navbar ----------
+
+   Todos los controles del nav comparten una sola silueta: misma pastilla,
+   misma altura, mismo peso y mismo interlineado. Si cada boton va por su
+   cuenta (un btn-light, otro btn-outline-light, otro sin borde) el conjunto
+   se ve desparejo. Regla de jerarquia: el CTA de cada estado es el unico
+   blanco solido (btn-light); todo lo demas es au-nav-btn. */
+
+.app-navbar .au-nav-btn {
+  --bs-btn-color: rgba(255, 255, 255, 0.92);
+  --bs-btn-bg: rgba(255, 255, 255, 0.10);
+  --bs-btn-border-color: rgba(255, 255, 255, 0.28);
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: rgba(255, 255, 255, 0.20);
+  --bs-btn-hover-border-color: rgba(255, 255, 255, 0.45);
+  --bs-btn-active-bg: rgba(255, 255, 255, 0.26);
+  --bs-btn-active-border-color: rgba(255, 255, 255, 0.55);
+  --bs-btn-border-radius: 999px;
+  --bs-btn-padding-x: 0.9rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* El texto del CTA es tinta oscura, no el color de marca: en tema oscuro la
+   marca es un lavanda claro y sobre blanco quedaria casi ilegible. */
+.app-navbar .btn-light {
+  --bs-btn-color: #1f2130;
+  --bs-btn-bg: #ffffff;
+  --bs-btn-border-color: #ffffff;
+  --bs-btn-hover-color: #1f2130;
+  --bs-btn-hover-bg: rgba(255, 255, 255, 0.88);
+  --bs-btn-hover-border-color: rgba(255, 255, 255, 0.88);
+  --bs-btn-active-color: #1f2130;
+  --bs-btn-active-bg: rgba(255, 255, 255, 0.80);
+  --bs-btn-active-border-color: rgba(255, 255, 255, 0.80);
+  --bs-btn-border-radius: 999px;
+  --bs-btn-padding-x: 1.05rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.app-navbar .au-nav-btn,
+.app-navbar .btn-light {
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+/* El buscador se integra a la barra en vez de parecer un formulario pegado. */
+.app-navbar .form-control {
+  --bs-border-radius: 999px;
+  min-height: 2.5rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.30);
+  color: #ffffff;
+}
+
+.app-navbar .form-control::placeholder { color: rgba(255, 255, 255, 0.60); }
+
+/* Ancla en .app-navbar para ganarle al:focus global, que usa el color de
+   marca (indigo) y seria invisible sobre la barra indigo. */
+.app-navbar .form-control:focus {
+  background-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.85);
+  color: #ffffff;
+  box-shadow: 0 0 0 0.2rem rgba(255, 255, 255, 0.20);
+}
+
+.app-navbar .navbar-brand {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-size: 1.0625rem;
+}
+
+/* El icono va dentro de una placa translucida: se lee como logo y no como
+   un glifo suelto flotando al lado del nombre. */
+.app-navbar .navbar-brand .bi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.6rem;
+  background-color: rgba(255, 255, 255, 0.16);
+  font-size: 1rem;
+}
+
+.app-navbar .navbar-toggler {
+  border-radius: 0.6rem;
+  padding: 0.35rem 0.6rem;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* ---------- Tipografia fluida ---------- */
+
+body {
+  background-color: var(--au-surface-soft);
+  color: var(--bs-body-color);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .h1, .h2, .h3, .h4, .h5, .h6 {
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+
+.au-hero-title {
+  font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem);
+  line-height: 1.15;
+}
+
+.au-lead { color: var(--au-muted); font-size: clamp(0.95rem, 0.92rem + 0.2vw, 1.075rem); }
+.text-secondary { color: var(--au-muted) !important; }
+
+/* ---------- Superficies ---------- */
+
+.card {
+  --bs-card-border-color: var(--au-border);
+  --bs-card-border-radius: var(--au-radius);
+  background-color: var(--au-surface);
+  box-shadow: var(--au-shadow);
+  border: 1px solid var(--au-border);
+}
+
+.card-hover {
+  transition: transform var(--au-transition), box-shadow var(--au-transition);
+}
+
+.card-hover:hover,
+.card-hover:focus-within {
+  transform: translateY(-3px);
+  box-shadow: var(--au-shadow-hover);
+}
+
+.au-badge-materia {
+  background-color: rgba(var(--au-brand-rgb), 0.10);
+  color: var(--au-brand);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.35rem 0.7rem;
+  display: inline-block;
+}
+
+.au-avatar {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(var(--au-brand-rgb), 0.12);
+  color: var(--au-brand);
+  font-weight: 700;
+  font-size: 0.85rem;
+  flex: 0 0 auto;
+}
+
+.app-footer {
+  border-top: 1px solid var(--au-border);
+  color: var(--au-muted);
+}
+
+/* ---------- Foco visible (teclado) ---------- */
+
+:focus-visible {
+  outline: 3px solid var(--au-brand);
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+}
+
+/* Saltar al contenido para lectores de pantalla. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 1080;
+  padding: 0.75rem 1rem;
+  background-color: var(--au-surface);
+  color: var(--au-brand);
+  border-radius: 0 0 0.5rem 0;
+  font-weight: 600;
+}
+
+.skip-link:focus { left: 0; }
+
+/* Boton de tema: muestra solo el icono del tema al que se cambia.
+   Los selectores anclan en <html> a proposito: el <nav> tambien lleva
+   data-bs-theme="dark" y si no, ambos iconos quedarian visibles. */
+.theme-toggle { display: inline-flex; align-items: center; justify-content: center; }
+.theme-toggle .icon-sun,
+.theme-toggle .icon-moon { display: none; }
+html[data-bs-theme="light"] .theme-toggle .icon-moon { display: inline-block; }
+html[data-bs-theme="dark"] .theme-toggle .icon-sun { display: inline-block; }
+
+/* ---------- Formularios ---------- */
+
+.form-control, .form-select {
+  border-color: var(--au-border);
+  padding: 0.55rem 0.85rem;
+}
+
+.form-control:focus, .form-select:focus {
+  border-color: var(--au-brand);
+  box-shadow: 0 0 0 0.2rem rgba(var(--au-brand-rgb), 0.18);
+}
+
+.required-mark { color: var(--bs-danger); }
+
+/* ---------- Contenido bloqueado para visitantes ---------- */
+
+/* Tarjeta de "inicia sesión para ver el resto". El color usa rgba con la
+   variable de marca, asi se lee bien en tema claro y en oscuro. */
+.au-gate {
+  border: 1px dashed rgba(var(--au-brand-rgb), 0.45);
+  background-color: rgba(var(--au-brand-rgb), 0.06);
+  border-radius: var(--au-radius);
+  padding: 1.25rem;
+}
+
+.au-gate-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background-color: rgba(var(--au-brand-rgb), 0.14);
+  color: var(--au-brand);
+  font-size: 1.25rem;
+}
+
+/* ---------- Movil / tactil ---------- */
+
+/* La app se puede instalar y abrir en standalone: hay que respetar el notch
+   y la barra de gestos de iOS, y los targets deben tener 44px minimos. */
+body {
+  -webkit-tap-highlight-color: rgba(var(--au-brand-rgb), 0.15);
+}
+
+.app-navbar {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.app-navbar .container,
+.app-footer .container {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.btn, .nav-link, .form-control, .form-select, .page-link {
+  touch-action: manipulation;
+}
+
+/* Los botones de la navbar se quedan en 2.5rem (40px) para verse compactos;
+   el ancho minimo evita que los que quedan solo con icono se aplasten.
+   En el resto de la pagina el minimo tactil sigue siendo 2.75rem. */
+.page-link { min-width: 2.75rem; text-align: center; }
+
+/* En pantallas chicas el buscador ocupa todo el ancho en vez de apretarse. */
+@media (max-width: 575.98px) {
+  .app-navbar .btn-sm span { display: none; }
+}
+
+/* ---------- Movimiento reducido ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .card-hover:hover, .card-hover:focus-within { transform: none; }
+}

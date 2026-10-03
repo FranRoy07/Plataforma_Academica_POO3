@@ -1,0 +1,14 @@
+{% comment %}
+Renderiza un campo de formulario con su etiqueta, ayuda y errores.
+Evita repetir el mismo bloque en cada template.
+Contexto esperado: field (BoundField), ademas opcionalmente "mostrar_obligatorio".
+{% endcomment %}
+<div class="mb-3">
+  <label class="form-label" for="{{ field.id_for_label }}">
+    {{ field.label }}
+    {% if field.field.required %}<span class="required-mark" aria-hidden="true">*</span>{% endif %}
+  </label>
+  {{ field }}
+  {% if field.help_text %}<div class="form-text">{{ field.help_text|safe }}</div>{% endif %}
+  {% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+</div>

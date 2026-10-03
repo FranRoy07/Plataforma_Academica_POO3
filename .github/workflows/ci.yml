@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: ["desarrollo", "main"]
+  pull_request:
+    branches: ["desarrollo", "main"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      DJANGO_DEBUG: "0"
+      DJANGO_SECRET_KEY: "clave-solo-para-ci-no-usar-en-produccion-0000"
+      DJANGO_ALLOWED_HOSTS: "testserver,localhost"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Versiones pineadas a las verificadas en el proyecto, para que el CI
+      # no se mueva solo cuando sale un parche nuevo.
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install "Django==5.2.17" "Pillow==12.3.0"
+
+      - name: Chequeos de configuracion
+        run: |
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+
+      - name: Tests
+        run: python manage.py test --verbosity 2
+
+      # Falla el build si un campo nuevo no vino con su migracion.
+      - name: Chequeo de despliegue
+        run: python manage.py check --deploy

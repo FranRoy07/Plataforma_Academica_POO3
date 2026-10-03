@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Iniciar sesion | Apuntes U{% endblock %}
+
+{% block content %}
+  <section class="row justify-content-center" aria-labelledby="page-title">
+    <div class="col-12 col-md-8 col-lg-5">
+      <div class="card">
+        <div class="card-body p-4 p-lg-5">
+          <div class="text-center mb-4">
+            <i class="bi bi-person-badge fs-1 text-primary" aria-hidden="true"></i>
+            <h1 id="page-title" class="h3 mt-3 mb-1">Iniciar sesion</h1>
+            <p class="text-secondary small mb-0">Accede para compartir apuntes.</p>
+          </div>
+
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}">
+            {% for field in form %}
+              {% include "includes/form_field.html" with field=field %}
+            {% endfor %}
+            {% for error in form.non_field_errors %}
+              <div class="alert alert-danger">{{ error }}</div>
+            {% endfor %}
+            <button class="btn btn-primary w-100" type="submit">Entrar</button>
+          </form>
+
+          <p class="text-center text-secondary small mt-4 mb-0">
+            ¿Todavia no tenes cuenta? <a href="{% url 'registro' %}">Registrate</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+{% endblock %}
