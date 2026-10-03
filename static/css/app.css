@@ -64,6 +64,106 @@
   border-bottom: 1px solid var(--au-border);
 }
 
+/* ---------- Botones de la navbar ----------
+
+   Todos los controles del nav comparten una sola silueta: misma pastilla,
+   misma altura, mismo peso y mismo interlineado. Si cada boton va por su
+   cuenta (un btn-light, otro btn-outline-light, otro sin borde) el conjunto
+   se ve desparejo. Regla de jerarquia: el CTA de cada estado es el unico
+   blanco solido (btn-light); todo lo demas es au-nav-btn. */
+
+.app-navbar .au-nav-btn {
+  --bs-btn-color: rgba(255, 255, 255, 0.92);
+  --bs-btn-bg: rgba(255, 255, 255, 0.10);
+  --bs-btn-border-color: rgba(255, 255, 255, 0.28);
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: rgba(255, 255, 255, 0.20);
+  --bs-btn-hover-border-color: rgba(255, 255, 255, 0.45);
+  --bs-btn-active-bg: rgba(255, 255, 255, 0.26);
+  --bs-btn-active-border-color: rgba(255, 255, 255, 0.55);
+  --bs-btn-border-radius: 999px;
+  --bs-btn-padding-x: 0.9rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* El texto del CTA es tinta oscura, no el color de marca: en tema oscuro la
+   marca es un lavanda claro y sobre blanco quedaria casi ilegible. */
+.app-navbar .btn-light {
+  --bs-btn-color: #1f2130;
+  --bs-btn-bg: #ffffff;
+  --bs-btn-border-color: #ffffff;
+  --bs-btn-hover-color: #1f2130;
+  --bs-btn-hover-bg: rgba(255, 255, 255, 0.88);
+  --bs-btn-hover-border-color: rgba(255, 255, 255, 0.88);
+  --bs-btn-active-color: #1f2130;
+  --bs-btn-active-bg: rgba(255, 255, 255, 0.80);
+  --bs-btn-active-border-color: rgba(255, 255, 255, 0.80);
+  --bs-btn-border-radius: 999px;
+  --bs-btn-padding-x: 1.05rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.app-navbar .au-nav-btn,
+.app-navbar .btn-light {
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+/* El buscador se integra a la barra en vez de parecer un formulario pegado. */
+.app-navbar .form-control {
+  --bs-border-radius: 999px;
+  min-height: 2.5rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.30);
+  color: #ffffff;
+}
+
+.app-navbar .form-control::placeholder { color: rgba(255, 255, 255, 0.60); }
+
+/* Ancla en .app-navbar para ganarle al:focus global, que usa el color de
+   marca (indigo) y seria invisible sobre la barra indigo. */
+.app-navbar .form-control:focus {
+  background-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.85);
+  color: #ffffff;
+  box-shadow: 0 0 0 0.2rem rgba(255, 255, 255, 0.20);
+}
+
+.app-navbar .navbar-brand {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-size: 1.0625rem;
+}
+
+/* El icono va dentro de una placa translucida: se lee como logo y no como
+   un glifo suelto flotando al lado del nombre. */
+.app-navbar .navbar-brand .bi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.6rem;
+  background-color: rgba(255, 255, 255, 0.16);
+  font-size: 1rem;
+}
+
+.app-navbar .navbar-toggler {
+  border-radius: 0.6rem;
+  padding: 0.35rem 0.6rem;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
 /* ---------- Tipografia fluida ---------- */
 
 body {
@@ -181,6 +281,30 @@ html[data-bs-theme="dark"] .theme-toggle .icon-sun { display: inline-block; }
 
 .required-mark { color: var(--bs-danger); }
 
+/* ---------- Contenido bloqueado para visitantes ---------- */
+
+/* Tarjeta de "inicia sesión para ver el resto". El color usa rgba con la
+   variable de marca, asi se lee bien en tema claro y en oscuro. */
+.au-gate {
+  border: 1px dashed rgba(var(--au-brand-rgb), 0.45);
+  background-color: rgba(var(--au-brand-rgb), 0.06);
+  border-radius: var(--au-radius);
+  padding: 1.25rem;
+}
+
+.au-gate-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background-color: rgba(var(--au-brand-rgb), 0.14);
+  color: var(--au-brand);
+  font-size: 1.25rem;
+}
+
 /* ---------- Movil / tactil ---------- */
 
 /* La app se puede instalar y abrir en standalone: hay que respetar el notch
@@ -203,15 +327,9 @@ body {
   touch-action: manipulation;
 }
 
-/* 44px es el minimo recomendado por las guias de accesibilidad tactil. */
-.app-navbar .btn-sm {
-  min-height: 2.75rem;
-  min-width: 2.75rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
+/* Los botones de la navbar se quedan en 2.5rem (40px) para verse compactos;
+   el ancho minimo evita que los que quedan solo con icono se aplasten.
+   En el resto de la pagina el minimo tactil sigue siendo 2.75rem. */
 .page-link { min-width: 2.75rem; text-align: center; }
 
 /* En pantallas chicas el buscador ocupa todo el ancho en vez de apretarse. */

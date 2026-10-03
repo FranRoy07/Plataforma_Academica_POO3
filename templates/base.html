@@ -36,46 +36,61 @@
   <a class="skip-link" href="#contenido">Ir al contenido</a>
 
   <header>
-    <nav class="navbar navbar-expand-lg app-navbar sticky-top" data-bs-theme="dark" aria-label="Navegacion principal">
+    <nav class="navbar navbar-expand-lg app-navbar sticky-top" data-bs-theme="dark" aria-label="Navegación principal">
       <div class="container">
-        <a class="navbar-brand fw-semibold d-flex align-items-center gap-2" href="{% url 'home' %}">
+        <a class="navbar-brand d-flex align-items-center gap-2" href="{% url 'home' %}">
           <i class="bi bi-journal-bookmark-fill" aria-hidden="true"></i>
           <span>Apuntes U</span>
         </a>
 
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Abrir navegacion">
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Abrir navegación">
           <span class="navbar-toggler-icon"></span>
         </button>
 
         <div class="collapse navbar-collapse" id="mainNav">
           <form class="d-flex my-2 my-lg-0 ms-lg-3 me-auto" action="{% url 'home' %}" method="get" role="search">
             <label class="visually-hidden" for="nav-search">Buscar apuntes</label>
-            <input class="form-control me-2" id="nav-search" type="search" name="q" value="{{ busqueda }}" placeholder="Buscar por titulo o materia">
-            <button class="btn btn-light" type="submit">Buscar</button>
+            <input class="form-control me-2" id="nav-search" type="search" name="q" value="{{ busqueda }}" placeholder="Buscar por título o materia">
+            <button class="btn btn-sm au-nav-btn" type="submit">Buscar</button>
           </form>
 
           <div class="d-flex align-items-center gap-2">
-            <button class="btn btn-sm theme-toggle border-0" type="button" data-bs-theme-value="dark" aria-label="Cambiar entre tema claro y oscuro" title="Cambiar tema">
+            {# Ojo: un comentario de Django no puede ocupar dos lineas ni anidar llaves. #}
+            <button id="btn-instalar" class="btn btn-sm au-nav-btn d-none" type="button" aria-label="Instalar la app">
+              <i class="bi bi-download" aria-hidden="true"></i>
+              <span class="d-none d-sm-inline">Instalar app</span>
+            </button>
+
+            <button class="btn btn-sm au-nav-btn theme-toggle" type="button" data-bs-theme-value="dark" aria-label="Cambiar entre tema claro y oscuro" title="Cambiar tema">
               <i class="bi bi-moon-stars-fill icon-moon" aria-hidden="true"></i>
               <i class="bi bi-brightness-high-fill icon-sun" aria-hidden="true"></i>
             </button>
 
             {% if user.is_authenticated %}
-              <a class="btn btn-sm btn-light" href="{% url 'perfil' %}">
+              <a class="btn btn-sm au-nav-btn" href="{% url 'perfil' %}" aria-label="Mi perfil">
                 <i class="bi bi-person-circle" aria-hidden="true"></i>
                 <span class="d-none d-sm-inline">Perfil</span>
               </a>
-              <a class="btn btn-sm btn-outline-light" href="{% url 'apunte_nuevo' %}">
+              <a class="btn btn-sm btn-light" href="{% url 'apunte_nuevo' %}" aria-label="Subir un apunte">
                 <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
                 <span class="d-none d-sm-inline">Subir apunte</span>
               </a>
               <form action="{% url 'logout' %}" method="post" class="d-inline">
                 {% csrf_token %}
-                <button class="btn btn-sm btn-outline-light" type="submit">Salir</button>
+                <button class="btn btn-sm au-nav-btn" type="submit" aria-label="Cerrar sesión">
+                  <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                  <span class="d-none d-sm-inline">Salir</span>
+                </button>
               </form>
             {% else %}
-              <a class="btn btn-sm btn-outline-light" href="{% url 'login' %}">Ingresar</a>
-              <a class="btn btn-sm btn-light" href="{% url 'registro' %}">Crear cuenta</a>
+              <a class="btn btn-sm au-nav-btn" href="{% url 'login' %}" aria-label="Iniciar sesión">
+                <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>
+                <span class="d-none d-sm-inline">Ingresar</span>
+              </a>
+              <a class="btn btn-sm btn-light" href="{% url 'registro' %}" aria-label="Crear cuenta">
+                <i class="bi bi-person-plus" aria-hidden="true"></i>
+                <span class="d-none d-sm-inline">Crear cuenta</span>
+              </a>
             {% endif %}
           </div>
         </div>

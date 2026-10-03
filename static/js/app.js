@@ -46,6 +46,61 @@
     }
   }
 
+  // --- Instalar la app (PWA) ---------------------------------------------
+  // Solo Android/Chrome dispara beforeinstallprompt. En iOS no existe: se
+  // instala desde Safari > Compartir > Agregar a pantalla de inicio, asi que
+  // el boton se queda oculto ahi en lugar de prometer algo que no ocurre.
+  function instalarApp() {
+    var boton = document.getElementById("btn-instalar");
+    if (!boton) return;
+
+    var yaInstalada =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+    if (yaInstalada) return;
+
+    var evento = null;
+
+    window.addEventListener("beforeinstallprompt", function (e) {
+      // Sin preventDefault el navegador muestra su propio minibanner y
+      // este boton nunca se dispara.
+      e.preventDefault();
+      evento = e;
+      boton.classList.remove("d-none");
+    });
+
+    function ocultar() {
+      boton.classList.add("d-none");
+    }
+
+    boton.addEventListener("click", function () {
+      if (!evento) return;
+
+      evento.prompt();
+      evento.userChoice
+        .then(function (eleccion) {
+          // Si eligio "cancelar" dejamos el boton a mano para reintentar.
+          if (eleccion && eleccion.outcome === "accepted") ocultar();
+        })
+        .catch(function () {})
+        .then(function () {
+          evento = null;
+        });
+    });
+
+    window.addEventListener("appinstalled", ocultar);
+
+    // Atajo de teclado recomendado por Lighthouse: Ctrl+Shift+A.
+    boton.addEventListener("keydown", function (e) {
+      if (e.key === "A" && e.ctrlKey && e.shiftKey) {
+        e.preventDefault();
+        boton.click();
+      }
+    });
+  }
+
+  instalarApp();
+
   // --- Service worker -----------------------------------------------------
   // Solo funciona en contexto seguro: https o localhost.
   if ("serviceWorker" in navigator && window.isSecureContext) {

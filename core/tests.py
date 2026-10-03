@@ -223,6 +223,7 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
     def test_detail_embeds_supported_youtube_url_and_offers_download(self):
         self.apunte.url_youtube = "https://youtu.be/abcdefghijk"
         self.apunte.save(update_fields=["url_youtube"])
+        self.client.force_login(self.user)
 
         response = self.client.get(
             reverse("apunte_detail", kwargs={"pk": self.apunte.pk})
@@ -232,6 +233,81 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
             response, "https://www.youtube-nocookie.com/embed/abcdefghijk"
         )
         self.assertContains(response, "Descargar PDF")
+
+    # --- Acceso segun estado de autenticacion ---
+
+    def test_anonimo_ve_la_lista_de_apuntes(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Introducción a Django")
+
+    def test_anonimo_ve_el_detalle_sin_el_contenido_bloqueado(self):
+        self.apunte.url_youtube = "https://youtu.be/abcdefghijk"
+        self.apunte.save(update_fields=["url_youtube"])
+
+        response = self.client.get(
+            reverse("apunte_detail", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        # El documento no debe filtrar ni el archivo ni el video.
+        self.assertNotContains(response, self.apunte.archivo.url)
+        self.assertNotContains(response, "Descargar PDF")
+        self.assertNotContains(response, "youtube-nocookie.com")
+        self.assertNotContains(response, "<iframe")
+        self.assertNotContains(response, "bi-file-earmark-arrow-down")
+
+        # Pero si los metadatos y el CTA.
+        self.assertContains(response, "Introducción a Django")
+        self.assertContains(response, "Programación")
+        self.assertContains(response, "Iniciar sesión")
+        self.assertContains(response, "Crear cuenta")
+        self.assertContains(response, f"/login/?next=/apuntes/{self.apunte.pk}/")
+
+    def test_anonimo_solo_ve_un_extracto_de_la_descripcion(self):
+        completa = " ".join(f"palabra{numero}" for numero in range(120))
+        self.apunte.descripcion = completa
+        self.apunte.save(update_fields=["descripcion"])
+
+        anonimo = self.client.get(
+            reverse("apunte_detail", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertNotContains(anonimo, "palabra100")
+        self.assertContains(anonimo, "palabra0")
+
+        self.client.force_login(self.user)
+        autenticado = self.client.get(
+            reverse("apunte_detail", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertContains(autenticado, "palabra119")
+
+    def test_autenticado_ve_el_detalle_con_la_descarga_habilitada(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("apunte_detail", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.apunte.archivo.url)
+        self.assertContains(response, "Descargar PDF")
+
+    def test_autenticado_ve_el_video_embebido(self):
+        self.apunte.url_youtube = "https://www.youtube.com/watch?v=abcdefghijk"
+        self.apunte.save(update_fields=["url_youtube"])
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("apunte_detail", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertContains(
+            response, "https://www.youtube-nocookie.com/embed/abcdefghijk"
+        )
 
     def test_detail_returns_404_for_missing_note(self):
         response = self.client.get(reverse("apunte_detail", kwargs={"pk": 9999}))
