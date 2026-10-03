@@ -13,7 +13,7 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vía de arranque del 
 ```
 
 - Preferí el intérprete del venv explícitamente (`.venv\Scripts\python.exe`) en vez de asumir un `python` global.
-- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 31 tests, ~35 s.
+- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 33 tests, ~37 s.
   Un solo test: `.\.venv\Scripts\python.exe manage.py test core.tests.PlataformaViewsTests.test_home_lists_notes_and_searches_by_subject`
 - Antes de dar por terminado: `manage.py check` + `manage.py test`.
 - Con `DJANGO_DEBUG=0` y una `DJANGO_SECRET_KEY` real, `manage.py check --deploy` sale limpio.
@@ -113,11 +113,17 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - Tests del acceso (en `PlataformaViewsTests`): `test_login_creates_session_and_honors_next`, `test_login_with_wrong_password_does_not_open_session`, `test_login_page_disables_native_validation`, `test_registration_password_labels_stay_spanish_with_errors`, `test_form_fields_expose_the_ids_aria_describedby_points_to`. El del login faltaba: sin él los dos bugs de arriba entraron sin que nada los delatara.
 - `test_detail_embeds_supported_youtube_url_and_offers_download` **requiere `force_login`**: asserts del embed + descarga, y el embed ya no se renderiza para anónimos.
 - Ojo con `assertContains(response, "Iniciar sesión")`: el template usa el carácter real, no `&oacute;`. Con entidades HTML el assert falla aunque el texto se vea bien en el navegador.
+- **`PlantillasSanidadTests.test_no_hay_comentarios_django_multilinea`**: escanea todos los `.html` de `templates/` y falla si alguna línea abre `{#` sin cerrarla. Es la red de seguridad del lexer; no lo borres.
+- `test_el_html_renderizado_no_muestra_sintaxis_de_template` pide `home`, `login` y `registro` y verifica que el HTML no contenga `{#`, `#}` ni `{%`.
 
 ## Git
 
 - Rama de trabajo: `desarrollo`.
 - Commits en conventional-commit y **en español**: `feat: agrega búsqueda por materia`, `fix: ...`. Solo commiteá si el usuario lo pide.
+- **Regla de `.gitattributes`**: en la última coincidencia gana. `*.bat text eol=crlf` seguido de `*.bat -text` se anula: los `.bat` quedan como binarios. No pongas las dos.
+- **`.gitignore` gana la última coincidencia también**: una línea `!.env.example` seguida de otra `.env.example` deja el archivo ignorado. No repitas la regla al final.
+- `AGENTS.md` y `abrir_opencode.bat` están listados en `.gitignore` pero **seguiron trackeados**: el ignore no aplica a lo ya trackeado, así que se siguen commiteando. O los des-trackeás (`git rm --cached`) o sacalos del `.gitignore`. Decidirlo explícitamente.
+- Los `__pycache__/*.pyc` estuvieron trackeados por un commit roto; ya se des-trackearon. No los vuelvas a agregar: ensucian el diff con binarios y rompen las herramientas que parsean el repo.
 
 ## Pendiente (no es bug)
 
