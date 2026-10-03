@@ -1,3 +1,4 @@
+import re
 from io import StringIO
 from tempfile import TemporaryDirectory
 
@@ -123,6 +124,71 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "no coinciden entre si")
         self.assertFalse(UsuarioCustom.objects.filter(username="nueva").exists())
+
+    def test_login_creates_session_and_honors_next(self):
+        response = self.client.post(
+            reverse("login"),
+            {
+                "username": "estudiante",
+                "password": "Clave-segura-123",
+                "next": reverse("apunte_nuevo"),
+            },
+        )
+
+        self.assertRedirects(response, reverse("apunte_nuevo"))
+        self.assertEqual(
+            self.client.session.get("_auth_user_id"), str(self.user.pk)
+        )
+
+    def test_login_with_wrong_password_does_not_open_session(self):
+        response = self.client.post(
+            reverse("login"),
+            {"username": "estudiante", "password": "Clave-equivocada-999"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "alert-danger")
+        self.assertIsNone(self.client.session.get("_auth_user_id"))
+
+    def test_login_page_disables_native_validation(self):
+        response = self.client.get(reverse("login"))
+
+        self.assertContains(response, "novalidate")
+
+    def test_registration_password_labels_stay_spanish_with_errors(self):
+        # El label lo captura el BoundField al crearse, asi que un form con
+        # errores es el caso que revela si el parcheo del label se perdio.
+        response = self.client.post(
+            reverse("registro"),
+            {
+                "username": "nueva",
+                "password1": "Una-clave-segura-123",
+                "password2": "Otra-clave-distinta-999",
+            },
+        )
+
+        self.assertContains(response, "Repetir contraseña")
+        self.assertNotContains(response, "Confirmación de contraseña")
+
+    def test_form_fields_expose_the_ids_aria_describedby_points_to(self):
+        response = self.client.post(
+            reverse("registro"),
+            {
+                "username": "nueva",
+                "email": "no-es-un-email",
+                "password1": "123",
+                "password2": "999",
+            },
+        )
+
+        html = response.content.decode()
+        referenciados = set()
+        for grupo in re.findall(r'aria-describedby="([^"]+)"', html):
+            referenciados.update(grupo.split())
+        existentes = set(re.findall(r'id="([^"]+)"', html))
+
+        self.assertTrue(referenciados)
+        self.assertEqual(referenciados - existentes, set())
 
     def test_upload_requires_authentication(self):
         response = self.client.get(reverse("apunte_nuevo"))

@@ -9,6 +9,10 @@ Contexto esperado: field (BoundField), ademas opcionalmente "mostrar_obligatorio
     {% if field.field.required %}<span class="required-mark" aria-hidden="true">*</span>{% endif %}
   </label>
   {{ field }}
-  {% if field.help_text %}<div class="form-text">{{ field.help_text|safe }}</div>{% endif %}
-  {% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+  {# Los ids siguen la convencion de Django (auto_id + "_helptext" / "_error"):
+     es a los que apunta el aria-describedby que genera el widget. Sin ellos la
+     referencia queda colgando y el lector de pantalla no anuncia ni la ayuda ni
+     el error. #}
+  {% if field.help_text %}<div class="form-text" id="{{ field.id_for_label }}_helptext">{{ field.help_text|safe }}</div>{% endif %}
+  {% for error in field.errors %}<div class="invalid-feedback d-block"{% if forloop.first %} id="{{ field.id_for_label }}_error"{% endif %}>{{ error }}</div>{% endfor %}
 </div>

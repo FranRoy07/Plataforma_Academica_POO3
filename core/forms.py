@@ -40,6 +40,16 @@ class LoginForm(BootstrapFormMixin, auth_forms.AuthenticationForm):
 
 
 class RegistroForm(BootstrapFormMixin, auth_forms.UserCreationForm):
+    # Se redeclaran los dos campos de contraseña para ponerlos en español.
+    # No alcanza con asignar self.fields["password2"].label en __init__: el
+    # BoundField captura el label al crearse (boundfield.py) y el include
+    # renderiza field.label, no fields[...].label. Declarandolos aqui gana
+    # nuestra version porque las declared_fields del subclas sobrescriben
+    # las de BaseUserCreationForm (create_password_fields).
+    password1, password2 = auth_forms.SetPasswordMixin.create_password_fields(
+        label1="Contraseña", label2="Repetir contraseña"
+    )
+
     first_name = forms.CharField(
         label="Nombre", max_length=150, required=False,
         widget=forms.TextInput(attrs={"autocomplete": "given-name"}),
@@ -59,12 +69,7 @@ class RegistroForm(BootstrapFormMixin, auth_forms.UserCreationForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # UserCreationForm define password1/password2; los renombramos para el usuario.
         self.fields["username"].widget.attrs["autocomplete"] = "username"
-        self.fields["password1"].widget.attrs["autocomplete"] = "new-password"
-        self.fields["password2"].widget.attrs["autocomplete"] = "new-password"
-        self.fields["password1"].label = "Contraseña"
-        self.fields["password2"].label = "Repetir contraseña"
 
 
 class ApunteForm(BootstrapFormMixin, forms.ModelForm):

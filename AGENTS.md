@@ -13,7 +13,7 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vía de arranque del 
 ```
 
 - Preferí el intérprete del venv explícitamente (`.venv\Scripts\python.exe`) en vez de asumir un `python` global.
-- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 26 tests, ~27 s.
+- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 31 tests, ~35 s.
   Un solo test: `.\.venv\Scripts\python.exe manage.py test core.tests.PlataformaViewsTests.test_home_lists_notes_and_searches_by_subject`
 - Antes de dar por terminado: `manage.py check` + `manage.py test`.
 - Con `DJANGO_DEBUG=0` y una `DJANGO_SECRET_KEY` real, `manage.py check --deploy` sale limpio.
@@ -37,6 +37,9 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vía de arranque del 
 - El autor del apunte se asigna en `ApunteCreateView.form_valid` con `form.instance.usuario = self.request.user`; nunca en el template ni en el form. `CreateView` redirige vía `Apunte.get_absolute_url()`.
 - Plantillas: `{% extends "base.html" %}` con `{% block title %}` / `{% block content %}` y `{% url 'nombre' %}`.
 - Renderizá campos con `{% include "includes/form_field.html" with field=field %}`. Las clases Bootstrap las pone `BootstrapFormMixin` en `core/forms.py` — no hardcodees `class="form-control"` en el template.
+- **Los labels se parchean declarando el campo, no en `__init__`.** `BoundField.__init__` captura `self.label = self.field.label` en el momento de crearse, así que `self.fields["x"].label = "..."` dentro de `__init__` puede no verse en el template (que renderiza `field.label`, no `fields[...].label`). Para `password1`/`password2` hay que redeclararlos a nivel de clase con `auth_forms.SetPasswordMixin.create_password_fields(label1=..., label2=...)`: eso gana contra las `declared_fields` de `BaseUserCreationForm` y además conserva `strip=False`, el widget y los `help_text`.
+- **`form_field.html` debe poner `id` en la ayuda y en el error.** El widget genera `aria-describedby="<auto_id>_helptext"` y `"<auto_id>_error"`; si los `<div>` no tienen esos ids, la referencia queda colgando y el lector de pantalla no anuncia ni la ayuda ni el error (5 referencias rotas en `/registro/` antes de arreglarlo). Con varios errores para el mismo campo, solo el primer `<div>` lleva el id.
+- `{{ field.help_text|safe }}` es necesario: `password_validation` devuelve un `<ul>` de HTML. Ningún `help_text` del proyecto viene de datos del usuario, así que no es un XSSVector; si agregás uno editable, sacá el `|safe`.
 - Emití confirmación con `django.contrib.messages` en `form_valid`; `base.html` ya las renderiza.
 - Logout va por POST con `{% csrf_token %}` (ver `templates/base.html`). Mantenelo así.
 - **Los comentarios `{# ... #}` de Django van TODO en una línea y no pueden anidar llaves.** El lexer usa `r"{#.*?#}"` y `.` no matchea `\n`: un comentario de dos líneas no se reconoce y Django lo escapa como texto literal, que aparece en el HTML renderizado (ya rompió la navbar una vez). Tampoco pongas `{#` o `#}` adentro del texto del comentario: el match corta en el primer `#}` interno y el resto se imprime. Si necesitás varias líneas, poné `{# ... #}` en cada una.
@@ -107,6 +110,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - La suite aísla el filesystem: `DatosDePruebaMixin` (en `core/tests.py`) levanta un `MEDIA_ROOT` temporal por clase con `override_settings`. Ningún test escribe en `media/` real — mantenelo así si agregás tests.
 - No borres archivos de `media/` con `assert` sobre rutas: usá `SimpleUploadedFile` y el `MEDIA_ROOT` temporal.
 - Tests del gating (en `PlataformaViewsTests`): `test_anonimo_ve_la_lista_de_apuntes`, `test_anonimo_ve_el_detalle_sin_el_contenido_bloqueado` (asserta `assertNotContains` de `/media/`, `<iframe`, "Descargar PDF"), `test_anonimo_solo_ve_un_extracto_de_la_descripcion`, `test_autenticado_ve_el_detalle_con_la_descarga_habilitada`, `test_autenticado_ve_el_video_embebido`.
+- Tests del acceso (en `PlataformaViewsTests`): `test_login_creates_session_and_honors_next`, `test_login_with_wrong_password_does_not_open_session`, `test_login_page_disables_native_validation`, `test_registration_password_labels_stay_spanish_with_errors`, `test_form_fields_expose_the_ids_aria_describedby_points_to`. El del login faltaba: sin él los dos bugs de arriba entraron sin que nada los delatara.
 - `test_detail_embeds_supported_youtube_url_and_offers_download` **requiere `force_login`**: asserts del embed + descarga, y el embed ya no se renderiza para anónimos.
 - Ojo con `assertContains(response, "Iniciar sesión")`: el template usa el carácter real, no `&oacute;`. Con entidades HTML el assert falla aunque el texto se vea bien en el navegador.
 
