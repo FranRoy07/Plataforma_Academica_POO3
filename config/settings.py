@@ -4,6 +4,7 @@ La configuracion se lee de variables de entorno para no depender de un archivo
 versionado. Los valores por defecto son seguros para desarrollo local.
 """
 
+import logging
 import os
 from pathlib import Path
 
@@ -150,3 +151,28 @@ LOGGING = {
         "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
     },
 }
+
+# --- Envio de correo (recuperacion de contrasena) -------------------------
+# En desarrollo el backend de consola imprime el email en la terminal, asi el
+# enlace de recuperacion se puede usar sin configurar ningun SMTP: costo cero.
+# Para produccion se lee del entorno; si falta algo se cae a consola y se avisa
+# con un warning, porque en silencio el enlace nunca llegaria a nadie.
+EMAIL_HOST = os.environ.get("DJANGO_EMAIL_HOST", "")
+EMAIL_PORT = os.environ.get("DJANGO_EMAIL_PORT", "")
+EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("DJANGO_EMAIL_USE_TLS", "") == "1"
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DJANGO_DEFAULT_FROM_EMAIL", "Apuntes U <no-reply@facultad.local>"
+)
+
+if EMAIL_HOST and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+    if not DEBUG:
+        logger = logging.getLogger("config.settings")
+        logger.warning(
+            "Faltan DJANGO_EMAIL_HOST/USER/PASSWORD: la recuperacion de contrasena "
+            "se imprimira en consola y no llegara a ningun buzon."
+        )

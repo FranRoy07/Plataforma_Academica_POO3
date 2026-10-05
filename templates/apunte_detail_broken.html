@@ -1,0 +1,46 @@
+﻿{% extends "base.html" %}
+{% load apuntes_extras %}
+
+{% block title %}{{ apunte.titulo }} | Apuntes U{% endblock %}
+
+{% block content %}
+  <article class="row justify-content-center">
+    <div class="col-12 col-lg-9">
+      <nav aria-label="Ruta de navegacion" class="mb-3">
+        <a class="btn btn-sm btn-link text-decoration-none px-0" href="{% url 'home' %}">
+          <i class="bi bi-arrow-left" aria-hidden="true"></i> Volver a los apuntes
+        </a>
+      </nav>
+
+      <div class="card">
+        <div class="card-body p-4 p-lg-5">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <span class="au-badge-materia">{{ apunte.materia.nombre }}</span>
+            <span class="text-secondary small">{{ apunte.materia.codigo }}</span>
+            {% if apunte.profesor %}
+              <span class="text-secondary small">&middot; Profesor/a: {{ apunte.profesor }}</span>
+            {% endif %}
+          </div>
+
+          <h1 class="au-hero-title mb-3">{{ apunte.titulo }}</h1>
+
+          <div class="d-flex align-items-center gap-2 mb-4 pb-4 border-bottom">
+            <span class="au-avatar" aria-hidden="true">{{ apunte.usuario.username|first|upper }}</span>
+            <div class="small lh-sm">
+              <div class="fw-semibold">{{ apunte.usuario.get_full_name|default:apunte.usuario.username }}</div>
+              <div class="text-secondary">Publicado el {{ apunte.fecha_creacion|date:"d/m/Y" }}</div>
+              {% if es_autor %}
+                <div class="mt-1">
+                  <a class="text-decoration-none small" href="{% url 'apunte_editar' apunte.pk %}">
+                    <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar apunte
+                  </a>
+                  <span class="text-secondary small">&middot;</span>
+                  <a class="text-decoration-none text-danger small" href="{% url "apunte_borrar" apunte.pk %}">
+                    <i class="bi bi-trash" aria-hidden="true"></i> Eliminar apunte
+                  </a>
+                </div>
+              {% endif %}
+            </div>
+            <div class="fs-5">{{ apunte.descripcion|truncatewords:40|linebreaks }}</div>
+
+{% endblock %}

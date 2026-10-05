@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}Calificar apunte | Apuntes U{% endblock %}
+
+{% block content %}
+  <section class="row justify-content-center">
+    <div class="col-12 col-lg-7">
+      <div class="card">
+        <div class="card-body p-4 p-lg-5">
+          <h1 class="au-hero-title mb-2">Calificar este apunte</h1>
+          <p class="text-secondary mb-4">
+            {% if apunte %}{{ apunte.titulo }}{% endif %}
+          </p>
+
+          <form method="post" novalidate>
+            {% csrf_token %}
+
+            {% for error in form.non_field_errors %}
+              <div class="alert alert-danger" role="alert">{{ error }}</div>
+            {% endfor %}
+
+            {% for field in form %}
+              {% if field.name == "puntuacion" %}
+                <fieldset class="mb-3">
+                  <legend class="form-label">{{ field.label }} <span class="required-mark" aria-hidden="true">*</span></legend>
+                  <div class="au-estrellas d-flex flex-wrap gap-3">
+                    {% for radio in field %}
+                      <div class="form-check">
+                        <input class="form-check-input" type="radio" name="{{ field.html_name }}"
+                               id="{{ radio.id_for_label }}" value="{{ radio.data.value }}"
+                               {% if field.value == radio.data.value %}checked{% endif %}>
+                        <label class="form-check-label" for="{{ radio.id_for_label }}">
+                          {{ radio.data.value }} <i class="bi bi-star-fill" aria-hidden="true"></i>
+                        </label>
+                      </div>
+                    {% endfor %}
+                  </div>
+                  {% for error in field.errors %}
+                    <div class="invalid-feedback d-block">{{ error }}</div>
+                  {% endfor %}
+                </fieldset>
+              {% else %}
+                {% include "includes/form_field.html" with field=field %}
+              {% endif %}
+            {% endfor %}
+
+            <div class="d-flex flex-wrap gap-2 mt-4">
+              <button class="btn btn-primary" type="submit">
+                <i class="bi bi-star-fill" aria-hidden="true"></i> Enviar calificacion
+              </button>
+              <a class="btn btn-outline-secondary" href="{% url 'apunte_detail' apunte.pk %}">Cancelar</a>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+{% endblock %}

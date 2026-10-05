@@ -349,3 +349,36 @@ body {
 
   .card-hover:hover, .card-hover:focus-within { transform: none; }
 }
+
+/* Resumen automático del apunte (extractivo, sin IA externa) */
+.au-resumen {
+  border-left: 3px solid var(--au-brand);
+  background: color-mix(in srgb, var(--au-brand) 8%, transparent);
+  border-radius: 0.5rem;
+  padding: 1rem 1.25rem;
+}
+
+.au-resumen h2 {
+  color: var(--au-brand);
+}
+
+/* Filtros y orden del listado */
+.au-filtros {
+  border: 1px solid var(--au-line, rgba(0, 0, 0, 0.08));
+  border-radius: 0.75rem;
+  padding: 0.85rem 1rem;
+}
+
+.au-filtros .form-select,
+.au-filtros .form-control {
+  min-height: 2.5rem;
+}
+
+/* Erratas y comentarios del apunte */
+.au-comentario + .au-comentario {
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.au-estrellas {
+  letter-spacing: 0.1em;
+}

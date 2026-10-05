@@ -1,39 +1,217 @@
+import csv
+from io import StringIO
+
 from django.contrib import messages
 from django.contrib.auth import login
-from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Q
-from django.shortcuts import redirect
-from django.urls import reverse_lazy
-from django.views.generic import CreateView, DetailView, ListView, TemplateView
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.exceptions import PermissionDenied
+from django.db.models import Avg, Count, OuterRef, Q
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse, reverse_lazy
+from django.views.generic import (
+    CreateView,
+    DeleteView,
+    DetailView,
+    ListView,
+    TemplateView,
+    UpdateView,
+    View,
+)
 
-from .forms import ApunteForm, RegistroForm
-from .models import Apunte
+from .forms import (
+    ApunteEditForm,
+    ApunteForm,
+    CalificacionComentarioForm,
+    PerfilForm,
+    RegistroForm,
+)
+from .models import Apunte, CalificacionComentario, Profesor
+from .resumenes import analizar_descripcion
 
 PUNTOS_POR_PAGINA = 12
 
 
-class ApunteListView(ListView):
-    """Listado de apuntes con busqueda por titulo o materia y paginacion."""
+# El promedio NO se puede calcular con annotate(Avg("comentarios__puntuacion")):
+# el join con comentarios multiplica las filas antes del LIMIT y la paginacion
+# devuelve de mas o de menos. Una Subquery correlacionada no une nada, por eso.
+def _subquery_calificaciones(agregado):
+    return (
+        CalificacionComentario.objects.filter(apunte_id=OuterRef("pk"))
+        .values("apunte_id")
+        .annotate(valor=agregado("puntuacion"))
+        .values("valor")[:1]
+    )
+
+
+def _anotar_calificaciones(queryset):
+    """Agrega promedio y cantidad de calificaciones sin duplicar filas."""
+    return queryset.annotate(
+        promedio=_subquery_calificaciones(Avg),
+        cantidad_calificaciones=_subquery_calificaciones(Count),
+    )
+
+
+ORDENES = {
+    "recientes": ["-fecha_creacion"],
+    "antiguos": ["fecha_creacion"],
+    "titulo": ["titulo"],
+    "puntuacion": ["-promedio", "titulo"],
+}
+
+
+def _estrellas(puntuacion):
+    """Devuelve los indices de 1 a 5 que quedan llenados.
+
+    Se resuelve aca y no en el template porque {% if n <= promedio %} compara
+    un caracter de "12345" contra un numero y nunca se cumple: las estrellas
+    salian todas vacias.
+    """
+    return range(1, int(puntuacion or 0) + 1)
+
+
+def _celda_csv(valor):
+    """Escapa el CSV injection: Excel ejecuta lo que empieza con = + - @."""
+    texto = "" if valor is None else str(valor)
+    if texto[:1] in {"=", "+", "-", "@"}:
+        try:
+            float(texto)
+        except ValueError:
+            return "'" + texto
+    return texto
+
+
+class FiltrosApuntesMixin:
+    """Busqueda, orden y filtros compartidos entre el listado y el CSV."""
+
+    def get_queryset(self):
+        params = self.request.GET
+        queryset = Apunte.objects.select_related("materia", "usuario", "profesor")
+
+        busqueda = params.get("q", "").strip()
+        if busqueda:
+            queryset = queryset.filter(
+                Q(titulo__icontains=busqueda)
+                | Q(materia__nombre__icontains=busqueda)
+                | Q(profesor__nombre__icontains=busqueda)
+                | Q(profesor__apellido__icontains=busqueda)
+            )
+
+        profesor = params.get("profesor", "").strip()
+        if profesor.isdigit():
+            queryset = queryset.filter(profesor_id=int(profesor))
+
+        if params.get("con_video") == "1":
+            queryset = queryset.exclude(url_youtube__isnull=True).exclude(url_youtube="")
+
+        queryset = _anotar_calificaciones(queryset)
+
+        return queryset.order_by(*ORDENES[self.orden_activo()])
+
+    def orden_activo(self):
+        """Normaliza el parametro de orden: lo que no esta en ORDENES se descarta."""
+        orden = self.request.GET.get("orden", "recientes").strip()
+        return orden if orden in ORDENES else "recientes"
+
+    def get_contexto_filtros(self):
+        return {
+            "busqueda": self.request.GET.get("q", "").strip(),
+            "orden": self.orden_activo(),
+            "profesor_seleccionado": self.request.GET.get("profesor", ""),
+            "con_video": self.request.GET.get("con_video") == "1",
+            "profesores": Profesor.objects.all(),
+        }
+
+
+class ApunteListView(FiltrosApuntesMixin, ListView):
+    """Listado de apuntes con busqueda, orden, filtros y paginacion."""
 
     model = Apunte
     template_name = "home.html"
     context_object_name = "apuntes"
     paginate_by = PUNTOS_POR_PAGINA
 
-    def get_queryset(self):
-        queryset = Apunte.objects.select_related("materia", "usuario")
-        busqueda = self.request.GET.get("q", "").strip()
-        if busqueda:
-            queryset = queryset.filter(
-                Q(titulo__icontains=busqueda)
-                | Q(materia__nombre__icontains=busqueda)
-            )
-        return queryset.distinct()
-
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["busqueda"] = self.request.GET.get("q", "").strip()
+        context.update(self.get_contexto_filtros())
         return context
+
+
+class ApunteCsvView(FiltrosApuntesMixin, ListView):
+    """Exporta el listado ya filtrado a CSV. Respeta los mismos filtros.
+
+    Hereda de ListView solo para reutilizar el mixin de filtros, pero escribe la
+    respuesta a mano: get() no renderiza template ni pagina.
+
+    No lleva LoginRequiredMixin a proposito: el listado es publico y el CSV sale
+    de la misma queryset. Si se exigiera sesion, el boton "Exportar CSV" fallaria
+    justo para los anonimos que si ven los apuntes.
+    """
+
+    model = Apunte
+    context_object_name = "apuntes"
+    paginate_by = None
+
+    ENCABEZADOS = [
+        "Titulo",
+        "Materia",
+        "Codigo",
+        "Profesor",
+        "Autor",
+        "Publicado",
+        "Puntaje promedio",
+        "Calificaciones",
+        "Video",
+    ]
+
+    def get(self, request, *args, **kwargs):
+        filas = [list(self.ENCABEZADOS)]
+        for apunte in self.get_queryset():
+            filas.append(
+                [
+                    _celda_csv(valor)
+                    for valor in (
+                        apunte.titulo,
+                        apunte.materia.nombre,
+                        apunte.materia.codigo,
+                        apunte.profesor or "",
+                        apunte.usuario.username,
+                        apunte.fecha_creacion.strftime("%Y-%m-%d %H:%M"),
+                        f"{apunte.promedio:.2f}" if apunte.promedio is not None else "",
+                        apunte.cantidad_calificaciones or "",
+                        apunte.url_youtube or "",
+                    )
+                ]
+            )
+
+        buffer = StringIO()
+        csv.writer(buffer).writerows(filas)
+
+        respuesta = HttpResponse(
+            buffer.getvalue(), content_type="text/csv; charset=utf-8-sig"
+        )
+        respuesta["Content-Disposition"] = 'attachment; filename="apuntes.csv"'
+        return respuesta
+
+
+class EsAutorMixin(UserPassesTestMixin):
+    """Permite operar solo sobre los apuntes del usuario en sesion."""
+
+    def get_test_func(self):
+        # UserPassesTestMixin busca un metodo llamado test_<NombreDeLaClaSE>, asi
+        # que test_es_autor nunca se encuentra solo y get_test_func terminaba
+        # levantando NotImplementedError. Hay que devolverlo a mano.
+        return self.test_es_autor
+
+    def test_es_autor(self):
+        return self.get_object().usuario_id == self.request.user.id
+
+    def handle_no_permission(self):
+        # Si el usuario esta autenticado y no es el autor, es un 403 de verdad:
+        # un 404 lo haria pensar que el apunte no existe.
+        if self.request.user.is_authenticated:
+            raise PermissionDenied("Solo el autor puede modificar este apunte.")
+        return super().handle_no_permission()
 
 
 class RegistroView(CreateView):
@@ -75,8 +253,150 @@ class ApunteDetailView(DetailView):
     context_object_name = "apunte"
 
     def get_queryset(self):
+        # Los comentarios son publicos: el gating protege el PDF, no la opinion.
         return Apunte.objects.select_related("materia", "profesor", "usuario")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        apunte = context["apunte"]
+        calificaciones = list(
+            CalificacionComentario.objects.filter(apunte=apunte)
+            .select_related("usuario")
+            .order_by("-fecha")
+        )
+        context["comentarios"] = calificaciones
+        # El template del formulario de calificacion lo usa para el titulo y el
+        # boton de cancelar, asi no depende de view.kwargs.
+        context["apunte"] = apunte
+        # El split se hace en la vista: en el template no se pueden pasar
+        # argumentos con comillas a un filtro.
+        context["palabras_clave_lista"] = [
+            clave.strip()
+            for clave in (apunte.palabras_clave or "").split(",")
+            if clave.strip()
+        ]
+        context["promedio"] = (
+            round(sum(c.puntuacion for c in calificaciones) / len(calificaciones), 1)
+            if calificaciones
+            else None
+        )
+        # Las estrellas se arman en la vista: en el template no se puede comparar
+        # un caracter de "12345" con un numero, {% if n <= promedio %} nunca entra.
+        context["estrellas_promedio"] = _estrellas(context["promedio"])
+        for calificacion in calificaciones:
+            calificacion.estrellas = _estrellas(calificacion.puntuacion)
+        context["es_autor"] = apunte.usuario_id == self.request.user.id
+        context["ya_califico"] = self.request.user.is_authenticated and any(
+            c.usuario_id == self.request.user.id for c in calificaciones
+        )
+        return context
 
 
 class PerfilView(LoginRequiredMixin, TemplateView):
     template_name = "perfil.html"
+
+
+class ApunteResumenView(LoginRequiredMixin, EsAutorMixin, View):
+    """Genera palabras clave y mini resumen de la descripcion, sin IA externa."""
+
+    http_method_names = ["post"]
+
+    def get_object(self):
+        return get_object_or_404(Apunte, pk=self.kwargs["pk"])
+
+    def post(self, request, pk):
+        apunte = self.get_object()
+        palabras_clave, resumen = analizar_descripcion(apunte.descripcion)
+
+        apunte.palabras_clave = palabras_clave
+        apunte.resumen_ia = resumen
+        apunte.save(update_fields=["palabras_clave", "resumen_ia"])
+
+        if not resumen:
+            messages.warning(
+                request,
+                "La descripción es muy corta para generar un resumen. "
+                "Agregá más detalle al apunte e intentá de nuevo.",
+            )
+        else:
+            messages.success(request, "Se generó el resumen y las palabras clave.")
+        return redirect(apunte.get_absolute_url())
+
+
+class ApunteUpdateView(LoginRequiredMixin, EsAutorMixin, UpdateView):
+    """Corrige un apunte propio. La fecha de publicacion no se modifica."""
+
+    model = Apunte
+    form_class = ApunteEditForm
+    template_name = "apunte_form.html"
+
+    def form_valid(self, form):
+        # Si el autor no subio un PDF nuevo, se conserva el que ya tenia:
+        # el campo llega vacio y guardarlo asi dejaria el apunte sin archivo.
+        if not form.cleaned_data.get("archivo"):
+            form.instance.archivo = self.object.archivo
+        response = super().form_valid(form)
+        messages.success(self.request, "Tu apunte se actualizó correctamente.")
+        return response
+
+
+class ApunteDeleteView(LoginRequiredMixin, EsAutorMixin, DeleteView):
+    """Elimina un apunte propio, previa confirmacion."""
+
+    model = Apunte
+    template_name = "apunte_confirm_delete.html"
+    success_url = reverse_lazy("home")
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, "El apunte se eliminó correctamente.")
+        return response
+
+
+class ApunteComentarioCreateView(LoginRequiredMixin, CreateView):
+    """Califica y comenta un apunte. Un comentario por usuario y apunte."""
+
+    model = CalificacionComentario
+    form_class = CalificacionComentarioForm
+    template_name = "apunte_comentario_form.html"
+
+    def get_apunte(self):
+        return get_object_or_404(Apunte, pk=self.kwargs["apunte_pk"])
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["apunte"] = self.get_apunte()
+        return context
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["apunte"] = self.get_apunte()
+        kwargs["usuario"] = self.request.user
+        return kwargs
+
+    def form_valid(self, form):
+        form.instance.apunte = self.get_apunte()
+        form.instance.usuario = self.request.user
+        response = super().form_valid(form)
+        messages.success(self.request, "¡Gracias por calificar este apunte!")
+        return redirect(f"{form.instance.apunte.get_absolute_url()}#comentarios")
+
+    def get_success_url(self):
+        # El redirect real lo hace form_valid, con el ancla a la seccion.
+        return reverse("apunte_detail", kwargs={"pk": self.kwargs["apunte_pk"]})
+
+
+class PerfilEditView(LoginRequiredMixin, UpdateView):
+    """Actualiza los datos del perfil del usuario en sesion."""
+
+    form_class = PerfilForm
+    template_name = "perfil_editar.html"
+    success_url = reverse_lazy("perfil")
+
+    def get_object(self, queryset=None):
+        return self.request.user
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, "Tus datos se actualizaron correctamente.")
+        return response

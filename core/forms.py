@@ -1,7 +1,8 @@
 from django import forms
 from django.contrib.auth import forms as auth_forms
+from django.core.exceptions import ValidationError
 
-from .models import Apunte, UsuarioCustom
+from .models import Apunte, CalificacionComentario, UsuarioCustom
 
 
 class BootstrapFormMixin:
@@ -82,7 +83,9 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
                 attrs={"rows": 4, "placeholder": "Contenido del apunte, temario, etc."}
             ),
             "url_youtube": forms.URLInput(
-                attrs={"placeholder": "https://www.youtube.com/watch?v=..."}
+                attrs={
+                    "placeholder": "https://www.youtube.com/watch?v=... o https://youtu.be/..."
+                }
             ),
             "archivo": forms.FileInput(attrs={"accept": "application/pdf"}),
         }
@@ -95,3 +98,84 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
         self.fields["profesor"].queryset = self.fields["profesor"].queryset.order_by(
             "apellido", "nombre"
         )
+
+
+class ApunteEditForm(ApunteForm):
+    """Al editar, el PDF es opcional: si no se sube uno nuevo se conserva el que hay.
+
+    Si el campo siguiera siendo obligatorio no se podria corregir el titulo sin
+    volver a adjuntar el archivo, y Django vaciaria ``archivo`` al guardar si
+    el campo viniera vacio.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["archivo"].required = False
+        self.fields["archivo"].help_text = (
+            "Dejalo vacio para conservar el PDF que ya tenes subido."
+        )
+
+
+class CalificacionComentarioForm(BootstrapFormMixin, forms.ModelForm):
+    """Puntuacion de 1 a 5 y comentario opcional sobre un apunte."""
+
+    class Meta:
+        model = CalificacionComentario
+        fields = ("puntuacion", "comentario")
+        widgets = {
+            "puntuacion": forms.RadioSelect(
+                choices=[(n, f"{n}") for n, _ in CalificacionComentario.PUNTUACION_CHOICES]
+            ),
+            "comentario": forms.Textarea(
+                attrs={
+                    "rows": 3,
+                    "placeholder": "Opcional: contá qué te sirvió de este apunte.",
+                }
+            ),
+        }
+
+    def __init__(self, *args, apunte=None, usuario=None, **kwargs):
+        # apunte y usuario llegan desde la vista: si se esperara que los pongas
+        # en instance, el clean()correria antes de que form_valid los asigne y
+        # el chequeo de "ya calificaste" nunca encontraria nada.
+        # Se asignan ANTES de super().__init__ porque BootstrapFormMixin consulta
+        # self.errors (y eso dispara full_clean -> clean) durante el super().
+        self.apunte = apunte
+        self.usuario = usuario
+        super().__init__(*args, **kwargs)
+        self.fields["puntuacion"].label = "¿Qué te pareció?"
+        self.fields["puntuacion"].widget.attrs["class"] = "form-check-input"
+        self.fields["comentario"].label = "Comentario"
+
+    def clean(self):
+        super().clean()
+        apunte = self.apunte or self.instance.apunte
+        usuario = self.usuario or self.instance.usuario
+        if apunte and usuario:
+            ya_califico = CalificacionComentario.objects.filter(
+                apunte=apunte, usuario=usuario
+            ).exists()
+            if ya_califico:
+                raise ValidationError("Ya calificaste este apunte.")
+        return self.cleaned_data
+
+
+class PerfilForm(BootstrapFormMixin, forms.ModelForm):
+    """Edicion del perfil del usuario en sesion."""
+
+    class Meta:
+        model = UsuarioCustom
+        fields = ("first_name", "last_name", "email", "carrera", "biografia", "foto_perfil")
+        widgets = {
+            "first_name": forms.TextInput(attrs={"autocomplete": "given-name"}),
+            "last_name": forms.TextInput(attrs={"autocomplete": "family-name"}),
+            "email": forms.EmailInput(attrs={"autocomplete": "email"}),
+            "biografia": forms.Textarea(
+                attrs={"rows": 3, "placeholder": "Contá algo breve sobre vos."}
+            ),
+            "foto_perfil": forms.FileInput(attrs={"accept": "image/*"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["carrera"].required = False

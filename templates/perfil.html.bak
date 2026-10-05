@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Mi perfil | Apuntes U{% endblock %}
+
+{% block content %}
+  <section class="row justify-content-center" aria-labelledby="page-title">
+    <div class="col-12 col-lg-8">
+      <div class="card">
+        <div class="card-body p-4 p-lg-5 text-center">
+          {% if user.foto_perfil %}
+            <img class="rounded-circle mb-3" src="{{ user.foto_perfil.url }}" alt="Foto de perfil" width="120" height="120">
+          {% else %}
+            <span class="au-avatar mx-auto mb-3" style="width: 5rem; height: 5rem; font-size: 1.75rem;" aria-hidden="true">
+              {{ user.username|first|upper }}
+            </span>
+          {% endif %}
+
+          <h1 id="page-title" class="h3 mb-1">{{ user.get_full_name|default:user.username }}</h1>
+          {% if user.email %}<p class="text-secondary mb-0">{{ user.email }}</p>{% endif %}
+
+          <div class="d-flex flex-wrap justify-content-center gap-2 mt-4">
+            {% if user.carrera %}
+              <span class="au-badge-materia">{{ user.carrera }}</span>
+            {% endif %}
+            <span class="au-badge-materia">{{ user.apuntes_publicados.count }} apunte{{ user.apuntes_publicados.count|pluralize:"s" }}</span>
+          </div>
+
+          {% if user.biografia %}
+            <div class="text-start mt-4 pt-4 border-top">{{ user.biografia|linebreaks }}</div>
+          {% endif %}
+
+          <div class="d-flex flex-wrap justify-content-center gap-2 mt-4 pt-4 border-top">
+            <a class="btn btn-primary" href="{% url 'apunte_nuevo' %}">
+              <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Subir un apunte
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+{% endblock %}

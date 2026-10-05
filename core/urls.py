@@ -16,6 +16,64 @@ urlpatterns = [
     ),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
     path("perfil/", views.PerfilView.as_view(), name="perfil"),
+    path("perfil/editar/", views.PerfilEditView.as_view(), name="perfil_editar"),
     path("apuntes/nuevo/", views.ApunteCreateView.as_view(), name="apunte_nuevo"),
-    path("apuntes/<int:pk>/", views.ApunteDetailView.as_view(), name="apunte_detail"),
+    path("apuntes/csv/", views.ApunteCsvView.as_view(), name="apunte_csv"),
+    path(
+        "apuntes/<int:pk>/resumen/",
+        views.ApunteResumenView.as_view(),
+        name="apunte_resumen",
+    ),
+    path(
+        "apuntes/<int:pk>/editar/",
+        views.ApunteUpdateView.as_view(),
+        name="apunte_editar",
+    ),
+    path(
+        "apuntes/<int:pk>/borrar/",
+        views.ApunteDeleteView.as_view(),
+        name="apunte_borrar",
+    ),
+    path(
+        "apuntes/<int:apunte_pk>/comentario/nuevo/",
+        views.ApunteComentarioCreateView.as_view(),
+        name="apunte_comentario_nuevo",
+    ),
+    path(
+        "apuntes/<int:pk>/",
+        views.ApunteDetailView.as_view(),
+        name="apunte_detail",
+    ),
+    # Recuperacion de contrasena: el enlace se imprime en consola (ver settings).
+    path(
+        "recuperar/",
+        auth_views.PasswordResetView.as_view(
+            template_name="registration/password_reset_form.html",
+            email_template_name="registration/password_reset_email.html",
+            success_url="/recuperar/enviado/",
+        ),
+        name="password_reset",
+    ),
+    path(
+        "recuperar/enviado/",
+        auth_views.PasswordResetDoneView.as_view(
+            template_name="registration/password_reset_done.html"
+        ),
+        name="password_reset_done",
+    ),
+    path(
+        "recuperar/<uidb64>/<token>/",
+        auth_views.PasswordResetConfirmView.as_view(
+            template_name="registration/password_reset_confirm.html",
+            success_url="/recuperar/completo/",
+        ),
+        name="password_reset_confirm",
+    ),
+    path(
+        "recuperar/completo/",
+        auth_views.PasswordResetCompleteView.as_view(
+            template_name="registration/password_reset_complete.html"
+        ),
+        name="password_reset_complete",
+    ),
 ]

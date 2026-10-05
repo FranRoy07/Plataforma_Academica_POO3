@@ -26,6 +26,12 @@
             <button class="btn btn-primary w-100" type="submit">Entrar</button>
           </form>
 
+          <p class="text-center small mt-3 mb-0">
+            <a class="text-decoration-none" href="{% url 'password_reset' %}">
+              ¿Olvidaste tu contraseña?
+            </a>
+          </p>
+
           <p class="text-center text-secondary small mt-4 mb-0">
             ¿Todavía no tenés cuenta? <a href="{% url 'registro' %}">Registrate</a>
           </p>

@@ -1,5 +1,5 @@
-{% extends "base.html" %}
-{% load apuntes_extras %}
+﻿{% extends "base.html" %}
+{% load apuntes_extras l10n %}
 
 {% block title %}{{ apunte.titulo }} | Apuntes U{% endblock %}
 
@@ -29,11 +29,21 @@
             <div class="small lh-sm">
               <div class="fw-semibold">{{ apunte.usuario.get_full_name|default:apunte.usuario.username }}</div>
               <div class="text-secondary">Publicado el {{ apunte.fecha_creacion|date:"d/m/Y" }}</div>
+              {% if es_autor %}
+                <div class="mt-1">
+                  <a class="text-decoration-none small" href="{% url 'apunte_editar' apunte.pk %}">
+                    <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar apunte
+                  </a>
+                  <span class="text-secondary small">&middot;</span>
+                  <a class="text-decoration-none text-danger small" href="{% url 'apunte_borrar' apunte.pk %}">
+                    <i class="bi bi-trash" aria-hidden="true"></i> Eliminar apunte
+                  </a>
+                </div>
+              {% endif %}
             </div>
           </div>
 
           {% if user.is_authenticated %}
-            {# --- Con sesion: contenido completo, video y descarga --- #}
             <div class="fs-5">{{ apunte.descripcion|linebreaks }}</div>
 
             {% with embed=apunte.url_youtube|youtube_embed %}
@@ -53,7 +63,6 @@
               <a class="btn btn-outline-secondary" href="{% url 'home' %}">Ver otros apuntes</a>
             </div>
           {% else %}
-            {# --- Sin sesion: solo metadatos + extracto, sin PDF ni video --- #}
             <div class="fs-5">{{ apunte.descripcion|truncatewords:40|linebreaks }}</div>
 
             <div class="au-gate mt-4">
@@ -62,7 +71,7 @@
                 <div class="flex-grow-1">
                   <h2 class="h5 mb-1">Contenido disponible para usuarios registrados</h2>
                   <p class="mb-0 text-secondary small">
-                    Para ver el contenido completo de este resumen y descargarlo, debes
+                    Para ver el contenido completo de este apunte y descargarlo, debes
                     iniciar sesión o crear una cuenta gratuita.
                   </p>
                 </div>
@@ -85,6 +94,122 @@
           {% endif %}
         </div>
       </div>
+
+      {# El resumen es del autor: solo el que publico el apunte lo ve y lo genera. #}
+      {% if es_autor %}
+        <section class="card mt-4">
+          <div class="card-body p-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+              <h2 class="h5 mb-0">
+                <i class="bi bi-stars" aria-hidden="true"></i> Resumen automatico
+              </h2>
+              <form method="post" action="{% url 'apunte_resumen' apunte.pk %}">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-outline-primary" type="submit">
+                  {% if apunte.resumen_ia %}
+                    <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Regenerar
+                  {% else %}
+                    <i class="bi bi-magic" aria-hidden="true"></i> Generar resumen
+                  {% endif %}
+                </button>
+              </form>
+            </div>
+            {% if apunte.resumen_ia %}
+              {% if palabras_clave_lista %}
+                <p class="mb-3">
+                  {% for clave in palabras_clave_lista %}
+                    <span class="badge text-bg-light border">{{ clave }}</span>
+                  {% endfor %}
+                </p>
+              {% endif %}
+              <p class="mb-0">{{ apunte.resumen_ia|linebreaks }}</p>
+            {% else %}
+              <p class="text-secondary mb-0">
+                A partir de la descripcion se extraen las palabras clave y un resumen breve.
+              </p>
+            {% endif %}
+          </div>
+        </section>
+      {% endif %}
+
+      <section id="comentarios" class="card mt-4">
+        <div class="card-body p-4">
+          <h2 class="h5 mb-3">
+            <i class="bi bi-star" aria-hidden="true"></i> Calificaciones y comentarios
+          </h2>
+
+          {% if comentarios %}
+            <div class="au-resumen-calificacion d-flex flex-wrap align-items-center gap-3 mb-4 pb-3 border-bottom">
+              <div class="text-center lh-1">
+                <div class="display-6 fw-bold">{{ promedio|unlocalize }}</div>
+                <div class="text-secondary small">de 5</div>
+              </div>
+              <div class="flex-grow-1">
+                <div class="au-estrellas small mb-1" aria-label="Puntaje promedio: {{ promedio }} de 5">
+                  {% for n in "12345" %}
+                    {% if n in estrellas_promedio %}<i class="bi bi-star-fill"></i>{% else %}<i class="bi bi-star"></i>{% endif %}
+                  {% endfor %}
+                </div>
+                <p class="text-secondary small mb-0">
+                  {{ comentarios|length }} calificacion{{ comentarios|length|pluralize:"es" }}
+                </p>
+              </div>
+            </div>
+          {% endif %}
+
+          {% if comentarios %}
+            <ul class="list-unstyled mb-0">
+              {% for c in comentarios %}
+                <li class="au-comentario pb-3 mb-3">
+                  <div class="d-flex align-items-center gap-2 mb-1">
+                    <span class="au-avatar au-avatar-sm" aria-hidden="true">{{ c.usuario.username|first|upper }}</span>
+                    <div class="lh-sm">
+                      <div class="fw-semibold small">{{ c.usuario.get_full_name|default:c.usuario.username }}</div>
+                      <div class="text-secondary small">{{ c.fecha|date:"d/m/Y" }}</div>
+                    </div>
+                    <span class="au-estrellas small ms-auto" aria-label="Puntuacion: {{ c.puntuacion }} de 5">
+                      {% for n in "12345" %}
+                        {% if n in c.estrellas %}<i class="bi bi-star-fill"></i>{% else %}<i class="bi bi-star"></i>{% endif %}
+                      {% endfor %}
+                    </span>
+                  </div>
+                  {% if c.comentario %}<p class="mb-0 small">{{ c.comentario|linebreaksbr }}</p>{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="text-secondary">Todavia no hay calificaciones para este apunte.</p>
+          {% endif %}
+
+          {% if user.is_authenticated %}
+            {% if ya_califico %}
+              <p class="text-secondary small mb-0 mt-3">
+                <i class="bi bi-check-circle" aria-hidden="true"></i> Ya calificaste este apunte.
+              </p>
+            {% elif es_autor %}
+              <p class="text-secondary small mb-0 mt-3">
+                No podes calificar tu propio apunte.
+              </p>
+            {% else %}
+              <a class="btn btn-primary mt-3" href="{% url 'apunte_comentario_nuevo' apunte.pk %}">
+                <i class="bi bi-star" aria-hidden="true"></i> Calificar este apunte
+              </a>
+            {% endif %}
+          {% else %}
+            <div class="au-gate mt-4">
+              <p class="mb-3">Inicia sesion para calificar este apunte y dejar tu comentario.</p>
+              <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-primary" href="{% url 'login' %}?next={{ request.path }}#comentarios">
+                  <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Iniciar sesion
+                </a>
+                <a class="btn btn-outline-primary" href="{% url 'registro' %}">
+                  <i class="bi bi-person-plus" aria-hidden="true"></i> Crear cuenta
+                </a>
+              </div>
+            </div>
+          {% endif %}
+        </div>
+      </section>
     </div>
   </article>
 {% endblock %}

@@ -3,7 +3,7 @@ from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.urls import reverse
 
-from .validators import validar_tamanio_pdf
+from .validators import validar_tamanio_pdf, validar_url_youtube
 
 
 class UsuarioCustom(AbstractUser):
@@ -41,8 +41,22 @@ class Apunte(models.Model):
         upload_to="apuntes_pdf/",
         validators=[FileExtensionValidator(allowed_extensions=["pdf"]), validar_tamanio_pdf],
     )
-    url_youtube = models.URLField(blank=True, null=True)
+    url_youtube = models.URLField(
+        blank=True,
+        null=True,
+        validators=[validar_url_youtube],
+        help_text="Opcional. Se admiten links de youtube.com/watch?v=... o de youtu.be.",
+    )
     fecha_creacion = models.DateTimeField(auto_now_add=True)
+    resumen_ia = models.TextField(
+        blank=True,
+        help_text="Mini resumen generado a partir de la descripción.",
+    )
+    palabras_clave = models.CharField(
+        max_length=300,
+        blank=True,
+        help_text="Palabras clave separadas por coma, según la descripción.",
+    )
     usuario = models.ForeignKey(
         UsuarioCustom, on_delete=models.CASCADE, related_name="apuntes_publicados"
     )
@@ -80,6 +94,17 @@ class CalificacionComentario(models.Model):
     puntuacion = models.IntegerField(choices=PUNTUACION_CHOICES)
     comentario = models.TextField(blank=True)
     fecha = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-fecha"]
+        verbose_name = "Calificación"
+        verbose_name_plural = "Calificaciones"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["apunte", "usuario"],
+                name="calificacion_unica_por_usuario",
+            )
+        ]
 
     def __str__(self):
         return f"{self.puntuacion}/5 - {self.apunte}"

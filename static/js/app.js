@@ -1,4 +1,4 @@
-/* Comportamiento del cliente: tema claro/oscuro y registro del service worker. */
+﻿/* Comportamiento del cliente: tema claro/oscuro y registro del service worker. */
 
 (function () {
   "use strict";
@@ -111,3 +111,42 @@
     });
   }
 })();
+
+// Toggle de visibilidad de contrasenas
+(function () {
+  function setupToggle(input) {
+    if (!input) return;
+    if (input.dataset.passwordToggleSetup) return;
+    input.dataset.passwordToggleSetup = "1";
+    var wrapper = input.parentNode;
+    if (!wrapper.classList.contains("input-group")) {
+      wrapper = document.createElement("div");
+      wrapper.className = "input-group";
+      input.parentNode.insertBefore(wrapper, input);
+      wrapper.appendChild(input);
+    }
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-outline-secondary";
+    btn.setAttribute("aria-label", "Mostrar contrasena");
+    btn.innerHTML = "<i class=\"bi bi-eye\" aria-hidden=\"true\"></i>";
+    btn.addEventListener("click", function () {
+      var visible = input.type === "text";
+      input.type = visible ? "password" : "text";
+      btn.setAttribute("aria-label", visible ? "Mostrar contrasena" : "Ocultar contrasena");
+      btn.innerHTML = visible ? "<i class=\"bi bi-eye\" aria-hidden=\"true\"></i>" : "<i class=\"bi bi-eye-slash\" aria-hidden=\"true\"></i>";
+    });
+    wrapper.appendChild(btn);
+  }
+  function init() {
+    document.querySelectorAll("input[type=\"password\"]").forEach(setupToggle);
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+  // Para formularios dinamicos
+  document.addEventListener("htmx:afterSettle", init);
+})();
+

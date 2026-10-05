@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 
 {% block title %}Apuntes recientes | Apuntes U{% endblock %}
 
@@ -23,6 +23,45 @@
     </div>
   </section>
 
+  <div class="au-filtros mb-4">
+    <form method="get" action="/" class="row g-2 align-items-end">
+      <div class="col-12 col-lg-4">
+        <label class="form-label small mb-1" for="q">Buscar</label>
+        <input type="search" name="q" id="q" class="form-control" value="{{ busqueda }}" placeholder="Título, materia, profesor">
+      </div>
+      <div class="col-12 col-md-6 col-lg-3">
+        <label class="form-label small mb-1" for="orden">Ordenar por</label>
+        <select name="orden" id="orden" class="form-select">
+          <option value="recientes"{% if orden == "recientes" %} selected{% endif %}>Más recientes</option>
+          <option value="antiguos"{% if orden == "antiguos" %} selected{% endif %}>Más antiguos</option>
+          <option value="titulo"{% if orden == "titulo" %} selected{% endif %}>Título</option>
+          <option value="puntuacion"{% if orden == "puntuacion" %} selected{% endif %}>Puntaje</option>
+        </select>
+      </div>
+      <div class="col-12 col-md-6 col-lg-3">
+        <label class="form-label small mb-1" for="profesor">Profesor/a</label>
+        <select name="profesor" id="profesor" class="form-select">
+          <option value="">Todos</option>
+          {% for p in profesores %}
+            <option value="{{ p.pk }}"{% if profesor_seleccionado == p.pk|stringformat:"s" %} selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-lg-2 d-flex align-items-center gap-2 mb-1">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="con_video" value="1" id="con_video"{% if con_video %} checked{% endif %}>
+          <label class="form-check-label small" for="con_video">Con video</label>
+        </div>
+      </div>
+      <div class="col-6 col-lg-12 d-flex flex-wrap gap-2 justify-content-lg-end">
+        <button type="submit" class="btn btn-primary">Aplicar filtros</button>
+        <a href="/" class="btn btn-outline-secondary">Limpiar</a>
+        <a href="{% url "apunte_csv" %}?{{ request.GET.urlencode }}" class="btn btn-outline-secondary">
+          <i class="bi bi-download" aria-hidden="true"></i> Exportar CSV
+        </a>
+      </div>
+    </form>
+  </div>
   <div class="row g-4">
     {% for apunte in apuntes %}
       <div class="col-12 col-md-6 col-lg-4">
@@ -63,7 +102,7 @@
               {% if busqueda %}
                 Proba con otro titulo o con el nombre de la materia.
               {% else %}
-                Sé la primera persona en compartir material de estudio.
+                SÃ© la primera persona en compartir material de estudio.
               {% endif %}
             </p>
             {% if busqueda %}

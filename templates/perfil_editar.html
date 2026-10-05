@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Editar perfil | Apuntes U{% endblock %}
+
+{% block content %}
+  <section class="row justify-content-center">
+    <div class="col-12 col-lg-8">
+      <div class="card">
+        <div class="card-body p-4 p-lg-5">
+          <h1 class="au-hero-title mb-3">Editar perfil</h1>
+          <p class="text-secondary mb-4">Actualizá tus datos personales.</p>
+          <form method="post" enctype="multipart/form-data" novalidate>
+            {% csrf_token %}
+            {% for field in form %}
+              {% include "includes/form_field.html" with field=field %}
+            {% endfor %}
+            <div class="d-flex flex-wrap gap-2 mt-4">
+              <button class="btn btn-primary" type="submit">
+                <i class="bi bi-save" aria-hidden="true"></i> Guardar cambios
+              </button>
+              <a class="btn btn-outline-secondary" href="{% url 'perfil' %}">Cancelar</a>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+{% endblock %}

@@ -1,35 +1,14 @@
-"""Filtros y tags de plantilla propios de la app."""
+"""Filtros y tags de plantilla propios de la app.
 
-import re
-from urllib.parse import parse_qs, urlparse
+El parseo de URLs vive en core.validators para que el filtro y el validador
+del formulario compartan una sola implementacion.
+"""
 
 from django import template
 
+from ..validators import extraer_id_youtube
+
 register = template.Library()
-
-_PATRON_VIDEO = re.compile(r"[A-Za-z0-9_-]{11}")
-
-
-def extraer_id_youtube(url):
-    """Devuelve el ID de un video de YouTube o None si el enlace no es valido."""
-    if not url:
-        return None
-
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    video_id = None
-
-    if host in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
-        if parsed.path == "/watch":
-            video_id = parse_qs(parsed.query).get("v", [None])[0]
-        elif parsed.path.startswith("/embed/"):
-            video_id = parsed.path.removeprefix("/embed/")
-    elif host in {"youtu.be", "www.youtu.be"}:
-        video_id = parsed.path.strip("/").split("/")[0]
-
-    if video_id and _PATRON_VIDEO.fullmatch(video_id):
-        return video_id
-    return None
 
 
 @register.filter(name="youtube_embed")

@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
 from .models import Apunte, CalificacionComentario, Materia, Profesor, UsuarioCustom
+from .validators import es_url_youtube
 
 
 @admin.register(UsuarioCustom)
@@ -12,7 +13,15 @@ class UsuarioCustomAdmin(UserAdmin):
     add_fieldsets = UserAdmin.add_fieldsets + (
         ("Perfil académico", {"fields": ("carrera", "biografia", "foto_perfil")}),
     )
-    list_display = ("username", "email", "first_name", "last_name", "carrera", "is_staff")
+    list_display = (
+        "username",
+        "email",
+        "first_name",
+        "last_name",
+        "carrera",
+        "is_staff",
+        "date_joined",
+    )
     list_filter = ("carrera", "is_staff", "is_active")
     search_fields = ("username", "email", "first_name", "last_name", "carrera")
 
@@ -34,13 +43,31 @@ class ProfesorAdmin(admin.ModelAdmin):
 
 @admin.register(Apunte)
 class ApunteAdmin(admin.ModelAdmin):
-    list_display = ("titulo", "materia", "usuario", "fecha_creacion")
-    list_filter = ("materia", "fecha_creacion")
+    list_display = (
+        "titulo",
+        "usuario",
+        "materia",
+        "profesor",
+        "fecha_creacion",
+        "tiene_archivo",
+        "tiene_youtube",
+    )
+    list_filter = ("materia", "profesor", "fecha_creacion")
     search_fields = ("titulo", "descripcion", "usuario__username", "materia__nombre")
     autocomplete_fields = ("materia", "profesor")
     date_hierarchy = "fecha_creacion"
-    readonly_fields = ("fecha_creacion",)
-    list_select_related = ("materia", "usuario")
+    readonly_fields = ("fecha_creacion", "resumen_ia", "palabras_clave")
+    list_select_related = ("materia", "usuario", "profesor")
+
+    @admin.display(boolean=True, description="PDF")
+    def tiene_archivo(self, obj):
+        """Permite ver de un vistazo si el apunte tiene PDF subido."""
+        return bool(obj.archivo)
+
+    @admin.display(boolean=True, description="Video")
+    def tiene_youtube(self, obj):
+        """Permite ver de un vistazo si el apunte tiene video de YouTube."""
+        return es_url_youtube(obj.url_youtube)
 
 
 @admin.register(CalificacionComentario)

@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 
 {% block title %}Mi perfil | Apuntes U{% endblock %}
 
@@ -32,6 +32,9 @@
           <div class="d-flex flex-wrap justify-content-center gap-2 mt-4 pt-4 border-top">
             <a class="btn btn-primary" href="{% url 'apunte_nuevo' %}">
               <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Subir un apunte
+            </a>
+            <a class="btn btn-outline-secondary" href="{% url "perfil_editar" %}">
+              <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar perfil
             </a>
           </div>
         </div>
