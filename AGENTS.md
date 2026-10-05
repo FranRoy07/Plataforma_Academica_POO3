@@ -122,8 +122,10 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - Commits en conventional-commit y **en español**: `feat: agrega búsqueda por materia`, `fix: ...`. Solo commiteá si el usuario lo pide.
 - **Regla de `.gitattributes`**: en la última coincidencia gana. `*.bat text eol=crlf` seguido de `*.bat -text` se anula: los `.bat` quedan como binarios. No pongas las dos.
 - **`.gitignore` gana la última coincidencia también**: una línea `!.env.example` seguida de otra `.env.example` deja el archivo ignorado. No repitas la regla al final.
-- `AGENTS.md` y `abrir_opencode.bat` están listados en `.gitignore` pero **seguiron trackeados**: el ignore no aplica a lo ya trackeado, así que se siguen commiteando. O los des-trackeás (`git rm --cached`) o sacalos del `.gitignore`. Decidirlo explícitamente.
+- `abrir_opencode.bat` es personal: está des-trackeado (`git rm --cached`) y listado en `.gitignore`. Sigue en el disco pero nunca se sube.
+- `AGENTS.md` **sí se versiona**: no lo pongas en `.gitignore`. Es documentación de convenciones y cualquier agente que clone el repo lo necesita.
 - Los `__pycache__/*.pyc` estuvieron trackeados por un commit roto; ya se des-trackearon. No los vuelvas a agregar: ensucian el diff con binarios y rompen las herramientas que parsean el repo.
+- `core.autocrlf=true` con `core.safecrlf=false`: sin esto, `git add` escupe `LF will be replaced by CRLF` y, si `safecrlf` estuviera en `true`, aborta el commit con `fatal: CRLF would be replaced by LF`.
 
 ## Pendiente (no es bug)
 
