@@ -1,2 +1,8 @@
-Django>=5.2,<5.3
-Pillow>=11.0
+# Versiones pineadas a las verificadas en el proyecto: el CI no se mueve solo
+# cuando sale un parche nuevo. Si agrega una dependencia, agreguela aqui.
+Django==5.2.17
+Pillow==12.3.0
+
+# Renderiza la primera pagina del PDF para la vista previa. Wheel de Windows
+# (~3.9 MB), sin binarios externos: trae PDFium dentro.
+pypdfium2==5.14.0

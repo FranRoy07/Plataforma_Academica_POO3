@@ -1,11 +1,15 @@
 import csv
+import json
+import os
 import re
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from django.conf import settings
 from django.core import mail
+from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.template import Context, Template
@@ -14,7 +18,9 @@ from django.urls import reverse
 
 from .forms import ApunteForm
 from .models import Apunte, CalificacionComentario, Materia, Profesor, UsuarioCustom
+from .resumenes import analizar_video, titulos_importantes
 from .validators import TAMANIO_MAXIMO_PDF
+from .youtube import obtener_metadatos
 
 PDF = b"%PDF-1.4 contenido de prueba"
 
@@ -77,6 +83,90 @@ class PlantillasSanidadTests(SimpleTestCase):
                     offending.append(f"{relativa}:{numero}")
 
         self.assertEqual(offending, [], offending)
+
+
+class PwaTests(SimpleTestCase):
+    """El aviso de PWA: el boton de instalar se ve siempre, no solo si el
+    navegador dispara `beforeinstallprompt`."""
+
+    def test_el_boton_de_instalar_es_visible_para_el_anonimo(self):
+        html = (settings.BASE_DIR / "templates" / "base.html").read_text(
+            encoding="utf-8"
+        )
+
+        # Visible de entrada: es la señal de que la app se puede instalar.
+        self.assertIn('id="btn-instalar" class="btn btn-sm au-nav-btn"', html)
+        self.assertNotIn('id="btn-instalar" class="btn btn-sm au-nav-btn d-none"', html)
+        self.assertIn("bi-phone", html)
+
+    def test_el_boton_tiene_nombre_accesible_y_ayuda(self):
+        html = (settings.BASE_DIR / "templates" / "base.html").read_text(
+            encoding="utf-8"
+        )
+
+        # El icono es aria-hidden: sin aria-label el nombre accesible queda vacio
+        # en pantallas chicas, donde el texto esta oculto.
+        self.assertIn('aria-label="Instalar la app en este dispositivo"', html)
+        self.assertIn('aria-describedby="ayuda-instalar"', html)
+        self.assertIn('id="ayuda-instalar"', html)
+
+    def test_el_js_ofrece_instalar_y_avisa_cuando_no_hay_prompt_nativo(self):
+        js = (settings.BASE_DIR / "static" / "js" / "app.js").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("beforeinstallprompt", js)
+        # iOS no dispara beforeinstallprompt: en vez de un boton muerto, avisa.
+        self.assertIn("mostrarPopup", js)
+        self.assertIn("Agregar a pantalla de inicio", js)
+        # El popup ofrece la instalacion real cuando el evento llego.
+        self.assertIn('data-accion="instalar"', js)
+        self.assertIn("promptNativo", js)
+        # Y si ya esta instalada como app, el boton se oculta.
+        self.assertIn("(display-mode: standalone)", js)
+
+    def test_el_popup_de_instalar_es_flotante_y_se_solo(self):
+        """El aviso va anclado con position:fixed y con auto-cierre: insertado en
+        el flujo del header empujaba la pagina y se leia feo."""
+        css = (settings.BASE_DIR / "static" / "css" / "app.css").read_text(
+            encoding="utf-8"
+        )
+        js = (settings.BASE_DIR / "static" / "js" / "app.js").read_text(
+            encoding="utf-8"
+        )
+
+        bloque = css.split(".au-toast-instalar {")[1].split("}")[0]
+        self.assertIn("position: fixed", bloque)
+        self.assertNotIn("margin:", bloque)
+        # El tiempo en ms vive solo en el JS y se pasa al CSS como variable.
+        self.assertIn("MS_POPUP", js)
+        self.assertIn("--au-toast-duracion", js)
+        self.assertIn("var(--au-toast-duracion", css)
+        self.assertIn("au-toast-contar", css)
+
+    def test_el_manifest_declara_standalone_y_los_iconos(self):
+        manifest = (settings.BASE_DIR / "static" / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+        datos = json.loads(manifest)
+
+        self.assertEqual(datos["display"], "standalone")
+        self.assertTrue(datos["short_name"])
+        tamanos = {icono["sizes"] for icono in datos["icons"]}
+        self.assertIn("192x192", tamanos)
+        self.assertIn("512x512", tamanos)
+        # Un icono maskable es lo que Android usa para las formas recortadas.
+        propositos = {icono.get("purpose") for icono in datos["icons"]}
+        self.assertIn("maskable", propositos)
+
+    def test_la_version_de_cache_del_service_worker_cambio(self):
+        """Bumpear CACHE_VERSION es lo que invalida el SW cacheado en los
+        telefonos ya instalados. Sin esto, un usuario ve la version vieja."""
+        sw = (settings.BASE_DIR / "static" / "js" / "sw.js").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('const CACHE_VERSION = "v3";', sw)
 
 
 class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
@@ -335,6 +425,10 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
             response, "https://www.youtube-nocookie.com/embed/abcdefghijk"
         )
         self.assertContains(response, "Descargar PDF")
+        # El PDF ya no se enlaza a /media/: pasa por la vista con login.
+        self.assertContains(
+            response, reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
+        )
 
     # --- Acceso segun estado de autenticacion ---
 
@@ -356,10 +450,21 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
 
         # El documento no debe filtrar ni el archivo ni el video.
         self.assertNotContains(response, self.apunte.archivo.url)
-        self.assertNotContains(response, "Descargar PDF")
         self.assertNotContains(response, "youtube-nocookie.com")
         self.assertNotContains(response, "<iframe")
-        self.assertNotContains(response, "bi-file-earmark-arrow-down")
+
+        # CAMBIO INTENCIONAL: el boton "Descargar PDF" ahora SI aparece, pero
+        # deshabilitado. Pasa a ser parte de la promesa de la pagina: el
+        # anonimo tiene que ver que el apunte es descargable y que le falta
+        # iniciar sesion. Lo que no puede es la URL del archivo.
+        self.assertContains(response, "Descargar PDF")
+        self.assertContains(response, "Requiere iniciar sesión")
+        self.assertNotContains(
+            response, reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
+        )
+
+        # El video bloqueado se explica explicitamente, no con un gate generico.
+        self.assertContains(response, "Video bloqueado para visitantes")
 
         # Pero si los metadatos y el CTA.
         self.assertContains(response, "Introducción a Django")
@@ -395,8 +500,13 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, self.apunte.archivo.url)
         self.assertContains(response, "Descargar PDF")
+        # El enlace apunta a la vista protegida, no a /media/...: por eso el
+        # HTML autenticado tampoco debe filtrar la URL cruda del archivo.
+        self.assertContains(
+            response, reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
+        )
+        self.assertNotContains(response, self.apunte.archivo.url)
 
     def test_autenticado_ve_el_video_embebido(self):
         self.apunte.url_youtube = "https://www.youtube.com/watch?v=abcdefghijk"
@@ -439,7 +549,7 @@ class CargarDatosInicialesTests(TestCase):
 
         call_command("cargar_datos_iniciales", stdout=salida)
         self.assertGreater(Materia.objects.count(), 0)
-        self.assertIn("creadas", salida.getvalue())
+        self.assertIn("Materias cargadas", salida.getvalue())
 
         # Correrlo de nuevo no debe duplicar nada.
         total = Materia.objects.count()
@@ -801,18 +911,36 @@ class ResumenApunteTests(DatosDePruebaMixin, TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("login"), response["Location"])
 
-    def test_el_resumen_solo_lo_ve_el_autor(self):
+    def test_el_resumen_es_publico_pero_solo_lo_genera_el_autor(self):
+        # CAMBIO INTENCIONAL: el resumen paso a ser publico. Generarlo sigue
+        # siendo del autor (test_otro_usuario_no_puede_generar_el_resumen), pero
+        # leerlo ya no es contenido premium.
         self.apunte.resumen_ia = "Resumen de prueba"
         self.apunte.palabras_clave = "observer, patron"
         self.apunte.save()
 
         anonimo = self.client.get(self.apunte.get_absolute_url())
-        self.assertNotContains(anonimo, "Resumen de prueba")
+        self.assertContains(anonimo, "Resumen de prueba")
+        self.assertContains(anonimo, "observer")
+        # Pero el boton de generar no aparece para el anonimo.
+        self.assertNotContains(anonimo, "Generar resumen")
 
         self.client.force_login(self.user)
         autor = self.client.get(self.apunte.get_absolute_url())
         self.assertContains(autor, "Resumen de prueba")
         self.assertContains(autor, "observer")
+        # El apunte ya tiene resumen, asi que el boton dice "Regenerar".
+        self.assertContains(autor, "Regenerar")
+
+        sin_resumen = Apunte.objects.create(
+            titulo="Apunto sin resumen",
+            descripcion="Apunte de prueba",
+            archivo=archivo_pdf("sin_resumen.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+        )
+        respuesta = self.client.get(sin_resumen.get_absolute_url())
+        self.assertContains(respuesta, "Generar resumen")
 
 
 class EdicionApuntesTests(DatosDePruebaMixin, TestCase):
@@ -960,3 +1088,598 @@ class RecuperarContrasenaTests(TestCase):
 
         self.assertRedirects(response, reverse("password_reset_done"))
         self.assertEqual(len(mail.outbox), 0)
+
+
+# ---------------------------------------------------------------------------
+# Plan de estudios, preview del PDF, resumen del video y CI
+# ---------------------------------------------------------------------------
+
+
+class PlanDeEstudiosTests(TestCase):
+    """Las 51 materias de la carrera, con su año y su código."""
+
+    def test_el_plan_tiene_las_51_materias_por_anio(self):
+        from .management.commands.cargar_datos_iniciales import MATERIAS
+
+        self.assertEqual(len(MATERIAS), 51)
+        self.assertEqual(len({codigo for codigo, _, _ in MATERIAS}), 51)
+
+        por_anio = {}
+        for _, _, anio in MATERIAS:
+            por_anio[anio] = por_anio.get(anio, 0) + 1
+        self.assertEqual(
+            por_anio, {1: 9, 2: 11, 3: 10, 4: 10, 5: 11}
+        )
+
+    def test_cargar_datos_iniciales_es_idempotente(self):
+        call_command("cargar_datos_iniciales", verbosity=0)
+        call_command("cargar_datos_iniciales", verbosity=0)
+
+        self.assertEqual(Materia.objects.count(), 51)
+
+    def test_todas_las_materias_cargan_con_anio_y_carrera(self):
+        call_command("cargar_datos_iniciales", verbosity=0)
+
+        validos = {valor for valor, _ in Materia.ANIOS}
+        for materia in Materia.objects.all():
+            with self.subTest(codigo=materia.codigo):
+                self.assertIn(materia.anio, validos)
+                self.assertEqual(materia.carrera, "Licenciatura en Informática")
+
+    def test_limpiar_borra_materia_sin_apuntes(self):
+        materia = Materia.objects.create(
+            nombre="Materia vieja", codigo="VIEJA", carrera="Carrera vieja", anio=3
+        )
+        call_command("cargar_datos_iniciales", "--limpiar", verbosity=0)
+
+        self.assertFalse(Materia.objects.filter(codigo="VIEJA").exists())
+
+    def test_limpiar_conserva_materia_con_apuntes(self):
+        """Una materia vieja con apuntes NO se borra: no se pierden apuntes."""
+        materia = Materia.objects.create(
+            nombre="Materia con apuntes", codigo="CONAP", carrera="Carrera vieja", anio=3
+        )
+        usuario = UsuarioCustom.objects.create_user(
+            username="dueño", password="Clave-segura-123"
+        )
+        Apunte.objects.create(
+            titulo="Apunte que no se puede perder",
+            descripcion="Apunte de prueba",
+            archivo=archivo_pdf(),
+            usuario=usuario,
+            materia=materia,
+        )
+        self.assertEqual(Apunte.objects.count(), 1)
+
+        with mock.patch("sys.stdout") as salida:
+            call_command("cargar_datos_iniciales", "--limpiar", verbosity=0)
+            aviso = "\n".join(
+                str(llamada) for llamada in salida.write.call_args_list
+            )
+
+        self.assertTrue(Materia.objects.filter(codigo="CONAP").exists())
+        self.assertEqual(Apunte.objects.count(), 1)
+        self.assertIn("CONAP", aviso)
+
+    def test_limpiar_conserva_los_apuntes_de_las_materias_del_plan(self):
+        """Las materias del plan se actualizan, no se recrean: el FK no se pierde."""
+        materia = Materia.objects.create(
+            nombre="Nombre viejo", codigo="REDES", carrera="Carrera vieja", anio=1
+        )
+        usuario = UsuarioCustom.objects.create_user(
+            username="estudiante", password="Clave-segura-123"
+        )
+        apunte = Apunte.objects.create(
+            titulo="Apunte de Redes",
+            descripcion="Apunte de prueba",
+            archivo=archivo_pdf(),
+            usuario=usuario,
+            materia=materia,
+        )
+
+        call_command("cargar_datos_iniciales", "--limpiar", verbosity=0)
+
+        materia.refresh_from_db()
+        apunte.refresh_from_db()
+        self.assertEqual(materia.nombre, "Comunicación y Redes I")
+        self.assertEqual(materia.anio, 2)
+        self.assertEqual(apunte.materia_id, materia.pk)
+
+    def test_el_formulario_agrupa_las_materias_por_anio(self):
+        call_command("cargar_datos_iniciales", verbosity=0)
+
+        form = ApunteForm()
+        grupos = form.fields["materia"].choices
+
+        # Un optgroup por año, en orden.
+        self.assertEqual(
+            [etiqueta for etiqueta, _ in grupos],
+            ["1.º año", "2.º año", "3.º año", "4.º año", "5.º año"],
+        )
+        # Cada opción es (pk real, nombre) y cae dentro del grupo correcto.
+        total = 0
+        for etiqueta_grupo, opciones in grupos:
+            anio_esperado = etiqueta_grupo.split(" ")[0]
+            for valor, etiqueta in opciones:
+                with self.subTest(etiqueta=etiqueta):
+                    materia = Materia.objects.get(pk=valor)
+                    self.assertEqual(etiqueta, materia.nombre)
+                    self.assertEqual(materia.anio, int(anio_esperado[0]))
+                total += 1
+        self.assertEqual(total, 51)
+
+
+class PreviewPdfTests(DatosDePruebaMixin, TestCase):
+    """La 1.ª página del PDF es pública; el archivo completo no."""
+
+    def test_el_anonimo_ve_la_preview_pero_no_el_pdf(self):
+        self.apunte.preview_pdf.name = "previews/ejemplo_preview.png"
+        self.apunte.save(update_fields=["preview_pdf"])
+
+        response = self.client.get(self.apunte.get_absolute_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response, reverse("apunte_preview", kwargs={"pk": self.apunte.pk})
+        )
+        self.assertNotContains(response, self.apunte.archivo.url)
+        self.assertNotContains(
+            response, reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
+        )
+
+    def test_la_preview_es_publica_y_devuelve_png(self):
+        self.apunte.preview_pdf.save(
+            "ejemplo_preview.png",
+            ContentFile(b"\x89PNG\r\n\x1a\ncontenido de prueba"),
+            save=True,
+        )
+
+        response = self.client.get(
+            reverse("apunte_preview", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/png")
+
+    def test_la_preview_404_si_el_apunte_no_tiene(self):
+        response = self.client.get(
+            reverse("apunte_preview", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_descargar_el_pdf_anonimo_va_al_login(self):
+        response = self.client.get(
+            reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response["Location"])
+
+    def test_el_autenticado_descarga_el_pdf(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertIn("attachment", response["Content-Disposition"])
+        # Con DEBUG=False el test runner no sirve media/: hay que leer el stream.
+        self.assertIn(b"contenido de prueba", b"".join(response.streaming_content))
+
+    def test_generar_preview_con_un_pdf_real(self):
+        """Con un PDF de verdad sale un PNG de la 1.ª página."""
+        from PIL import Image
+
+        from .previews import generar_preview
+
+        apunte = self._crear_apunte_con_pdf_real("Apunte con PDF real")
+        apunte.refresh_from_db()
+
+        self.assertTrue(generar_preview(apunte))
+        self.assertTrue(apunte.preview_pdf.name.startswith("previews/"))
+
+        with Image.open(Path(apunte.preview_pdf.path)) as imagen:
+            self.assertEqual(imagen.format, "PNG")
+            self.assertEqual(imagen.mode, "RGB")
+            self.assertGreater(imagen.width, 0)
+            self.assertGreater(imagen.height, 0)
+
+    def test_la_preview_se_borra_cuando_se_sube_otro_pdf(self):
+        """Cambiar el PDF no puede dejar la imagen de la pagina anterior."""
+        from .previews import generar_preview
+
+        apunte = self._crear_apunte_con_pdf_real("Apunte que cambia de PDF")
+        apunte.refresh_from_db()
+        self.assertTrue(generar_preview(apunte))
+        primera = Path(apunte.preview_pdf.path)
+        self.assertTrue(primera.is_file())
+
+        # Se sube un PDF nuevo: la preview tiene que volver a renderizarse y el
+        # archivo viejo no puede quedar dando vueltas en media/.
+        self._escribir_pdf_valido(apunte.archivo.path, texto="Version nueva")
+        self.assertTrue(generar_preview(apunte))
+        self.assertFalse(
+            primera.exists(), "Quedo el archivo de la preview anterior"
+        )
+        self.assertNotEqual(apunte.preview_pdf.name, f"previews/{primera.name}")
+
+    def _crear_apunte_con_pdf_real(self, titulo):
+        """Crea un apunte cuyo archivo en disco es un PDF valido de una pagina.
+
+        El campo es FileField, no ImageField: `apunte.archivo.path` solo existe
+        si el FieldFile tiene nombre. Por eso primero se sube un archivo
+        cualquiera y despues se pisa el contenido con un PDF de verdad.
+        """
+        apunte = Apunte.objects.create(
+            titulo=titulo,
+            descripcion="Apunte de prueba",
+            archivo=archivo_pdf("real.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+        )
+        self._escribir_pdf_valido(apunte.archivo.path)
+        return apunte
+
+    def _escribir_pdf_valido(self, ruta, texto="Apunte de prueba"):
+        """Escribe un PDF minimo de una pagina, sin dependencias externas.
+
+        A mano y no con reportlab: es un archivo de test, agregar una libreria
+        solo para esto no vale.
+        """
+        contenido = b"BT /F1 24 Tf 72 700 Td (" + texto.encode() + b") Tj ET\n"
+        objetos = [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            b"<< /Length " + str(len(contenido)).encode() + b" >>\nstream\n"
+            + contenido
+            + b"endstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ]
+        pdf = bytearray(b"%PDF-1.4\n")
+        posiciones = []
+        for numero, objeto in enumerate(objetos, start=1):
+            posiciones.append(len(pdf))
+            pdf += f"{numero} 0 obj\n".encode() + objeto + b"\nendobj\n"
+        inicio_xref = len(pdf)
+        pdf += f"xref\n0 {len(objetos) + 1}\n".encode()
+        pdf += b"0000000000 65535 f \n"
+        for posicion in posiciones:
+            pdf += f"{posicion:010d} 00000 n \n".encode()
+        pdf += (
+            f"trailer\n<< /Size {len(objetos) + 1} /Root 1 0 R >>\n"
+            f"startxref\n{inicio_xref}\n%%EOF\n"
+        ).encode()
+        Path(ruta).write_bytes(bytes(pdf))
+
+    def test_generar_preview_no_rompe_con_un_pdf_invalido(self):
+        """El PDF de prueba de la suite no es un PDF real: no debe levantar error.
+
+        Publicar un apunte no puede depender de que la preview se genere.
+        """
+        from .previews import generar_preview
+
+        self.assertFalse(generar_preview(self.apunte))
+        # El campo queda como estaba (null=True, sin nombre), no como un nombre
+        # a medio escribir.
+        self.assertIn(self.apunte.preview_pdf.name, (None, ""))
+
+    def test_generar_preview_sin_archivo_devuelve_false(self):
+        from .previews import generar_preview
+
+        apunte = Apunte.objects.create(
+            titulo="Apunte sin archivo",
+            descripcion="Apunte de prueba",
+            usuario=self.user,
+            materia=self.materia,
+        )
+
+        self.assertFalse(generar_preview(apunte))
+
+
+class GenerarPreviewsCommandTests(DatosDePruebaMixin, TestCase):
+    def test_el_comando_genera_las_que_faltan(self):
+        from .previews import generar_preview
+
+        self.apunte.preview_pdf.name = "previews/ya_existe.png"
+        self.apunte.save(update_fields=["preview_pdf"])
+
+        out = StringIO()
+        # Sin --rehacer no toca la que ya existe; el comando no falla igual.
+        call_command("generar_previews", stdout=out)
+        self.assertIn("Previews generadas", out.getvalue())
+
+        apunte_sin_preview = Apunte.objects.create(
+            titulo="Segundo apunte",
+            descripcion="Apunte de prueba",
+            archivo=archivo_pdf("otro.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+        )
+        apunte_sin_preview.preview_pdf.name = ""
+        apunte_sin_preview.save(update_fields=["preview_pdf"])
+
+        out = StringIO()
+        call_command("generar_previews", stdout=out)
+        self.assertIn("1", out.getvalue())
+
+
+class YoutubeOembedTests(SimpleTestCase):
+    """oEmbed no se testea contra la red: urlopen va simulado."""
+
+    RESPUESTA = {
+        "title": "POO III - Herencia y Polimorfismo",
+        "author_name": "Canal de la facultad",
+        "thumbnail_url": "https://i.ytimg.com/vi/abc/maxres.jpg",
+    }
+
+    def _mock(self, payload):
+        respuesta = mock.MagicMock()
+        respuesta.read.return_value = (
+            payload if isinstance(payload, bytes) else __import__("json").dumps(payload).encode()
+        )
+        contexto = mock.MagicMock()
+        contexto.__enter__.return_value = respuesta
+        return mock.patch(
+            "core.youtube.urllib.request.urlopen", return_value=contexto
+        )
+
+    def test_devuelve_titulo_y_canal(self):
+        with self._mock(self.RESPUESTA):
+            datos = obtener_metadatos("https://youtu.be/abcdefghijk")
+
+        self.assertEqual(datos["titulo"], "POO III - Herencia y Polimorfismo")
+        self.assertEqual(datos["canal"], "Canal de la facultad")
+
+    def test_sin_video_devuelve_none(self):
+        self.assertIsNone(obtener_metadatos(""))
+        self.assertIsNone(obtener_metadatos(None))
+
+    def test_error_de_red_devuelve_none(self):
+        import urllib.error
+
+        with mock.patch(
+            "core.youtube.urllib.request.urlopen",
+            side_effect=urllib.error.URLError("sin red"),
+        ):
+            self.assertIsNone(obtener_metadatos("https://youtu.be/abc"))
+
+    def test_json_invalido_devuelve_none(self):
+        with self._mock(b"esto no es json"):
+            self.assertIsNone(obtener_metadatos("https://youtu.be/abc"))
+
+    def test_video_privado_devuelve_none(self):
+        with self._mock({"error": "not found"}):
+            self.assertIsNone(obtener_metadatos("https://youtu.be/abc"))
+
+
+class ResumenDelVideoTests(SimpleTestCase):
+    """El resumen combina el título del video con la descripción del autor."""
+
+    def test_titulos_importantes_separa_el_tema(self):
+        titulos = titulos_importantes("POO III - Herencia y Polimorfismo (parte 2)")
+
+        self.assertIn("Herencia y Polimorfismo (parte 2)", titulos)
+        # "parte 2" no nombra un tema: se descarta.
+        self.assertNotIn("parte 2", titulos)
+
+    def test_titulos_importantes_sin_separador_devuelve_el_titulo(self):
+        self.assertEqual(titulos_importantes("Herencia en POO"), ["Herencia en POO"])
+
+    def test_titulos_importantes_sin_texto(self):
+        self.assertEqual(titulos_importantes(""), [])
+        self.assertEqual(titulos_importantes(None), [])
+
+    def test_analizar_video_usa_el_titulo_y_la_descripcion(self):
+        analisis = analizar_video(
+            "Herencia y Polimorfismo",
+            "Repaso de herencia, polimorfismo y clases abstractas con ejemplos de Java.",
+        )
+
+        self.assertTrue(analisis["palabras_clave"])
+        self.assertIn("herencia", analisis["palabras_clave"])
+        self.assertTrue(analisis["resumen"])
+        self.assertEqual(analisis["titulos_importantes"], ["Herencia y Polimorfismo"])
+
+    def test_analizar_video_sin_titulo_cae_a_la_descripcion(self):
+        analisis = analizar_video("", "Repaso de herencia y polimorfismo.")
+
+        self.assertIn("herencia", analisis["palabras_clave"])
+        self.assertEqual(analisis["titulos_importantes"], [])
+
+
+class ResumenVideoEnDetalleTests(DatosDePruebaMixin, TestCase):
+    def test_el_anonimo_ve_el_titulo_y_el_canal_del_video(self):
+        self.apunte.url_youtube = "https://youtu.be/abcdefghijk"
+        self.apunte.titulo_video = "Herencia y Polimorfismo"
+        self.apunte.canal_video = "Canal de la facultad"
+        self.apunte.palabras_clave = "herencia, polimorfismo"
+        self.apunte.resumen_ia = "Resumen del video"
+        self.apunte.save()
+
+        response = self.client.get(self.apunte.get_absolute_url())
+
+        self.assertContains(response, "Herencia y Polimorfismo")
+        self.assertContains(response, "Canal de la facultad")
+        self.assertContains(response, "Resumen del video")
+        self.assertContains(response, "Titulos importantes")
+        self.assertContains(response, "Palabras clave")
+        # El embed sigue bloqueado para el anonimo.
+        self.assertNotContains(response, "<iframe")
+
+    def test_el_autor_genera_el_resumen_del_video(self):
+        self.apunte.url_youtube = "https://youtu.be/abcdefghijk"
+        self.apunte.titulo_video = "Herencia y Polimorfismo"
+        self.apunte.save()
+        self.client.force_login(self.user)
+
+        with mock.patch("core.views.obtener_metadatos", return_value=None):
+            response = self.client.post(
+                reverse("apunte_resumen", args=[self.apunte.pk])
+            )
+
+        self.assertRedirects(response, self.apunte.get_absolute_url())
+        self.apunte.refresh_from_db()
+        self.assertTrue(self.apunte.resumen_ia)
+        self.assertTrue(self.apunte.palabras_clave)
+
+    def test_publicar_un_apunte_guarda_el_titulo_del_video(self):
+        self.client.force_login(self.user)
+        datos = {
+            "titulo": "Programación con Objetos III",
+            "descripcion": "Apunte sobre herencia y polimorfismo con ejemplos.",
+            "materia": self.materia.pk,
+            "url_youtube": "https://youtu.be/abcdefghijk",
+        }
+        datos["archivo"] = archivo_pdf("nuevo.pdf")
+
+        with mock.patch(
+            "core.views.obtener_metadatos",
+            return_value={"titulo": "POO III", "canal": "Facultad", "miniatura": ""},
+        ):
+            response = self.client.post(reverse("apunte_nuevo"), datos)
+
+        apunte = Apunte.objects.get(titulo="Programación con Objetos III")
+        self.assertRedirects(response, apunte.get_absolute_url())
+        self.assertEqual(apunte.titulo_video, "POO III")
+        self.assertEqual(apunte.canal_video, "Facultad")
+
+
+class FiltroAnioTests(DatosDePruebaMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.materia_tercer_anio = Materia.objects.create(
+            nombre="Programación con Objetos III",
+            codigo="POO3BIS",
+            carrera="Licenciatura en Informática",
+            anio=3,
+        )
+        self.apunte_tercer_anio = Apunte.objects.create(
+            titulo="Apunte del tercer año",
+            descripcion="Apunte de prueba",
+            archivo=archivo_pdf("tercer.pdf"),
+            usuario=self.user,
+            materia=self.materia_tercer_anio,
+        )
+
+    def test_el_listado_filtra_por_anio(self):
+        response = self.client.get(reverse("home"), {"anio": 3})
+
+        self.assertEqual(list(response.context["apuntes"]), [self.apunte_tercer_anio])
+
+        response = self.client.get(reverse("home"), {"anio": 1})
+        self.assertEqual(list(response.context["apuntes"]), [self.apunte])
+
+    def test_el_csv_respeta_el_filtro_de_anio(self):
+        response = self.client.get(reverse("apunte_csv"), {"anio": 3})
+
+        self.assertEqual(response.status_code, 200)
+        filas = list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
+        cuerpo = filas[1:]
+        self.assertEqual(len(cuerpo), 1)
+        self.assertIn("Apunte del tercer año", cuerpo[0])
+
+    def test_un_anio_invalido_se_ignora(self):
+        response = self.client.get(reverse("home"), {"anio": "99"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context["anio_seleccionado"])
+        self.assertEqual(response.context["apuntes"].count(), 2)
+
+    def test_el_anio_aparece_en_el_detalle(self):
+        response = self.client.get(self.apunte.get_absolute_url())
+
+        self.assertContains(response, "1.º año")
+
+
+class EntornoDeTestsTests(SimpleTestCase):
+    """El guard que evita que el CI se rompa con el redirect a HTTPS."""
+
+    def test_las_peticiones_en_la_suite_no_se_redirigen_a_https(self):
+        """Si SECURE_SSL_REDIRECT se prende, TODA la suite falla con 301.
+
+        El cliente de tests de Django habla http, asi que con el redirect activo
+        cada GET devuelve 301 y ningun assert de status_code 200 se cumple. El
+        CI exporta DJANGO_DEBUG=0, asi que sin el guard de settings el build se
+        pone rojo en cada push.
+        """
+        self.assertFalse(
+            settings.SECURE_SSL_REDIRECT,
+            "SECURE_SSL_REDIRECT activo durante la suite: todos los tests de "
+            "respuesta van a recibir 301 en vez de 200.",
+        )
+
+    def test_el_guard_apaga_el_redirect_aunque_debug_este_apagado(self):
+        """Reproduce el ambiente del CI: DJANGO_DEBUG=0 + manage.py test.
+
+        settings.py calcula SECURE_SSL_REDIRECT en tiempo de import, asi que un
+        override_settings(DEBUG=False) no alcanza: hay que arrancar un proceso
+        con la variable de entorno puesta y sys.argv con "test", como hace el
+        job del workflow.
+        """
+        import subprocess
+        import sys
+
+        codigo = (
+            "import os, sys, django;"
+            "os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings');"
+            "sys.argv = ['manage.py', 'test'];"
+            "django.setup();"
+            "from django.conf import settings;"
+            "print('DEBUG', settings.DEBUG);"
+            "print('REDIRECT', settings.SECURE_SSL_REDIRECT)"
+        )
+        entorno = {
+            **os.environ,
+            "DJANGO_DEBUG": "0",
+            "PYTHONPATH": str(settings.BASE_DIR),
+        }
+        salida = subprocess.run(
+            [sys.executable, "-c", codigo],
+            capture_output=True,
+            text=True,
+            env=entorno,
+            cwd=str(settings.BASE_DIR),
+        )
+
+        self.assertEqual(salida.returncode, 0, salida.stderr)
+        lineas = salida.stdout.strip().splitlines()
+        self.assertIn("DEBUG False", lineas)
+        # El redirect se apaga, pero el resto del endurecimiento sigue igual.
+        self.assertIn("REDIRECT False", lineas)
+
+    def test_el_endurecimiento_no_se_relaja_durante_la_suite(self):
+        """El guard apaga SOLO el redirect: cookies seguras y HSTS siguen."""
+        import subprocess
+        import sys
+
+        codigo = (
+            "import os, sys, django;"
+            "os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings');"
+            "sys.argv = ['manage.py', 'test'];"
+            "django.setup();"
+            "from django.conf import settings;"
+            "print('HSTS', settings.SECURE_HSTS_SECONDS);"
+            "print('COOKIE', settings.SESSION_COOKIE_SECURE)"
+        )
+        entorno = {
+            **os.environ,
+            "DJANGO_DEBUG": "0",
+            "PYTHONPATH": str(settings.BASE_DIR),
+        }
+        salida = subprocess.run(
+            [sys.executable, "-c", codigo],
+            capture_output=True,
+            text=True,
+            env=entorno,
+            cwd=str(settings.BASE_DIR),
+        )
+
+        self.assertEqual(salida.returncode, 0, salida.stderr)
+        lineas = salida.stdout.strip().splitlines()
+        self.assertIn("HSTS 31536000", lineas)
+        self.assertIn("COOKIE True", lineas)

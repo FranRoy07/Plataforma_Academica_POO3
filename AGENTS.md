@@ -1,10 +1,10 @@
 ﻿# AGENTS.md
 
-Plataforma acadÃ©mica para compartir apuntes (PDF) â€” TP2 de POO III. Django 5.2, SQLite, sin frontend build.
+Plataforma académica para compartir apuntes (PDF) — TP2 de POO III. Django 5.2, SQLite, sin frontend build.
 
 ## Comandos
 
-Windows-first: el venv vive en `.venv` y los `.bat` son la vÃ­a de arranque del proyecto.
+Windows-first: el venv vive en `.venv` y los `.bat` son la vía de arranque del proyecto.
 
 ```powershell
 .\iniciar_servidor.bat                    # crea .venv + deps + migrate + datos iniciales + runserver
@@ -12,8 +12,8 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vÃ­a de arranque de
 .\.venv\Scripts\python.exe manage.py makemigrations core
 ```
 
-- PreferÃ­ el intÃ©rprete del venv explÃ­citamente (`.venv\Scripts\python.exe`) en vez de asumir un `python` global.
-- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 70 tests, ~100 s.
+- Preferí el intérprete del venv explícitamente (`.venv\Scripts\python.exe`) en vez de asumir un `python` global.
+- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 107 tests, ~120 s.
   Un solo test: `.\.venv\Scripts\python.exe manage.py test core.tests.PlataformaViewsTests.test_home_lists_notes_and_searches_by_subject`
 - Antes de dar por terminado: `manage.py check` + `manage.py test`.
 - Con `DJANGO_DEBUG=0` y una `DJANGO_SECRET_KEY` real, `manage.py check --deploy` sale limpio.
@@ -23,120 +23,207 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vÃ­a de arranque de
 
 ## Layout
 
-- `config/` â€” settings y URLs raÃ­z. `config/urls.py` sirve media solo con `DEBUG=True`.
-- `core/` â€” la Ãºnica app. `models.py`, `views.py`, `forms.py`, `urls.py`, `admin.py`, `validators.py`,
+- `config/` — settings y URLs raíz. `config/urls.py` sirve media solo con `DEBUG=True`.
+- `core/` — la única app. `models.py`, `views.py`, `forms.py`, `urls.py`, `admin.py`, `validators.py`,
   `templatetags/apuntes_extras.py`, `management/commands/` (`cargar_datos_iniciales`, `generar_iconos`).
-- `templates/` y `static/` â€” **en la raÃ­z del proyecto, no dentro de `core/`** (`TEMPLATES["DIRS"]` y `STATICFILES_DIRS`).
-  Bootstrap 5.3.3 + Bootstrap Icons vÃ­a CDN, no hay npm. Lo propio: `static/css/app.css`, `static/js/app.js`.
-- `db.sqlite3`, `media/` y `staticfiles/` estÃ¡n gitignored; no los commitees.
+- `templates/` y `static/` — **en la raíz del proyecto, no dentro de `core/`** (`TEMPLATES["DIRS"]` y `STATICFILES_DIRS`).
+  Bootstrap 5.3.3 + Bootstrap Icons vía CDN, no hay npm. Lo propio: `static/css/app.css`, `static/js/app.js`.
+- `db.sqlite3`, `media/` y `staticfiles/` están gitignored; no los commitees.
 
 ## Convenciones del proyecto
 
-- **CÃ³digo y UI en espaÃ±ol**: identificadores (`UsuarioCustom`, `ApunteListView`, `fecha_creacion`), nombres de campos, textos de templates y mensajes.
-- **Vistas genÃ©ricas de Django**, no funciones: `ApunteListView`, `ApunteCreateView`, `ApunteDetailView`, `PerfilView`, `RegistroView` en `core/views.py`, registradas en `core/urls.py` con `name=` en espaÃ±ol snake_case.
-- El autor del apunte se asigna en `ApunteCreateView.form_valid` con `form.instance.usuario = self.request.user`; nunca en el template ni en el form. `CreateView` redirige vÃ­a `Apunte.get_absolute_url()`.
+- **Código y UI en español**: identificadores (`UsuarioCustom`, `ApunteListView`, `fecha_creacion`), nombres de campos, textos de templates y mensajes.
+- **Vistas genéricas de Django**, no funciones: `ApunteListView`, `ApunteCreateView`, `ApunteDetailView`, `PerfilView`, `RegistroView` en `core/views.py`, registradas en `core/urls.py` con `name=` en español snake_case.
+- El autor del apunte se asigna en `ApunteCreateView.form_valid` con `form.instance.usuario = self.request.user`; nunca en el template ni en el form. `CreateView` redirige vía `Apunte.get_absolute_url()`.
 - Plantillas: `{% extends "base.html" %}` con `{% block title %}` / `{% block content %}` y `{% url 'nombre' %}`.
-- RenderizÃ¡ campos con `{% include "includes/form_field.html" with field=field %}`. Las clases Bootstrap las pone `BootstrapFormMixin` en `core/forms.py` â€” no hardcodees `class="form-control"` en el template.
-- **Los labels se parchean declarando el campo, no en `__init__`.** `BoundField.__init__` captura `self.label = self.field.label` en el momento de crearse, asÃ­ que `self.fields["x"].label = "..."` dentro de `__init__` puede no verse en el template (que renderiza `field.label`, no `fields[...].label`). Para `password1`/`password2` hay que redeclararlos a nivel de clase con `auth_forms.SetPasswordMixin.create_password_fields(label1=..., label2=...)`: eso gana contra las `declared_fields` de `BaseUserCreationForm` y ademÃ¡s conserva `strip=False`, el widget y los `help_text`.
+- Renderizá campos con `{% include "includes/form_field.html" with field=field %}`. Las clases Bootstrap las pone `BootstrapFormMixin` en `core/forms.py` — no hardcodees `class="form-control"` en el template.
+- **Los labels se parchean declarando el campo, no en `__init__`.** `BoundField.__init__` captura `self.label = self.field.label` en el momento de crearse, así que `self.fields["x"].label = "..."` dentro de `__init__` puede no verse en el template (que renderiza `field.label`, no `fields[...].label`). Para `password1`/`password2` hay que redeclararlos a nivel de clase con `auth_forms.SetPasswordMixin.create_password_fields(label1=..., label2=...)`: eso gana contra las `declared_fields` de `BaseUserCreationForm` y además conserva `strip=False`, el widget y los `help_text`.
 - **`form_field.html` debe poner `id` en la ayuda y en el error.** El widget genera `aria-describedby="<auto_id>_helptext"` y `"<auto_id>_error"`; si los `<div>` no tienen esos ids, la referencia queda colgando y el lector de pantalla no anuncia ni la ayuda ni el error (5 referencias rotas en `/registro/` antes de arreglarlo). Con varios errores para el mismo campo, solo el primer `<div>` lleva el id.
-- `{{ field.help_text|safe }}` es necesario: `password_validation` devuelve un `<ul>` de HTML. NingÃºn `help_text` del proyecto viene de datos del usuario, asÃ­ que no es un XSSVector; si agregÃ¡s uno editable, sacÃ¡ el `|safe`.
-- EmitÃ­ confirmaciÃ³n con `django.contrib.messages` en `form_valid`; `base.html` ya las renderiza.
-- Logout va por POST con `{% csrf_token %}` (ver `templates/base.html`). Mantenelo asÃ­.
-- **Los comentarios `{# ... #}` de Django van TODO en una lÃ­nea y no pueden anidar llaves.** El lexer usa `r"{#.*?#}"` y `.` no matchea `\n`: un comentario de dos lÃ­neas no se reconoce y Django lo escapa como texto literal, que aparece en el HTML renderizado (ya rompiÃ³ la navbar una vez). Tampoco pongas `{#` o `#}` adentro del texto del comentario: el match corta en el primer `#}` interno y el resto se imprime. Si necesitÃ¡s varias lÃ­neas, ponÃ© `{# ... #}` en cada una.
+- `{{ field.help_text|safe }}` es necesario: `password_validation` devuelve un `<ul>` de HTML. Ningún `help_text` del proyecto viene de datos del usuario, así que no es un XSSVector; si agregás uno editable, sacá el `|safe`.
+- Emití confirmación con `django.contrib.messages` en `form_valid`; `base.html` ya las renderiza.
+- Logout va por POST con `{% csrf_token %}` (ver `templates/base.html`). Mantenelo así.
+- **Los comentarios `{# ... #}` de Django van TODO en una línea y no pueden anidar llaves.** El lexer usa `r"{#.*?#}"` y `.` no matchea `\n`: un comentario de dos líneas no se reconoce y Django lo escapa como texto literal, que aparece en el HTML renderizado (ya rompió la navbar una vez). Tampoco pongas `{#` o `#}` adentro del texto del comentario: el match corta en el primer `#}` interno y el resto se imprime. Si necesitás varias líneas, poné `{# ... #}` en cada una.
 
-## Navbar (silueta Ãºnica)
+## Navbar (silueta única)
 
-La barra delega su estilo en `static/css/app.css`, no en clases Bootstrap sueltas: `.app-navbar .au-nav-btn` (vidrio translÃºcido) y `.app-navbar .btn-light` (blanco solido). Reglas:
+La barra delega su estilo en `static/css/app.css`, no en clases Bootstrap sueltas: `.app-navbar .au-nav-btn` (vidrio translúcido) y `.app-navbar .btn-light` (blanco solido). Reglas:
 
-- Todos los controles comparten `border-radius: 999px`, `min-height: 2.5rem` y `font-weight: 600`. La navbar queda a 40px (mÃ¡s compacta); el resto de la pÃ¡gina usa 2.75rem de mÃ­nimo tÃ¡ctil.
-- **Un solo `btn-light` por estado** = el CTA ("Subir apunte" con sesiÃ³n, "Crear cuenta" sin sesiÃ³n). Todo lo demÃ¡s es `au-nav-btn`. Dos blancos solidos o un `border-0` suelto hacen que el conjunto se vea desparejo.
-- El texto del `btn-light` de la navbar es tinta oscura (`#1f2130`), **no** `var(--au-brand)`: en tema oscuro la marca es lavanda claro y sobre blanco quedarÃ­a ilegible.
-- El `:focus` del buscador se re-declara en `.app-navbar .form-control:focus` porque el global usa el color de marca (indigo) sobre la barra Ã­ndigo = anillo invisible.
-- Cada botÃ³n con label oculto (`d-none d-sm-inline`) necesita su `aria-label`, o en pantallas chicas el nombre accesible queda vacÃ­o (el Ã­cono es `aria-hidden`).
+- Todos los controles comparten `border-radius: 999px`, `min-height: 2.5rem` y `font-weight: 600`. La navbar queda a 40px (más compacta); el resto de la página usa 2.75rem de mínimo táctil.
+- **Un solo `btn-light` por estado** = el CTA ("Subir apunte" con sesión, "Crear cuenta" sin sesión). Todo lo demás es `au-nav-btn`. Dos blancos solidos o un `border-0` suelto hacen que el conjunto se vea desparejo.
+- El texto del `btn-light` de la navbar es tinta oscura (`#1f2130`), **no** `var(--au-brand)`: en tema oscuro la marca es lavanda claro y sobre blanco quedaría ilegible.
+- El `:focus` del buscador se re-declara en `.app-navbar .form-control:focus` porque el global usa el color de marca (indigo) sobre la barra índigo = anillo invisible.
+- Cada botón con label oculto (`d-none d-sm-inline`) necesita su `aria-label`, o en pantallas chicas el nombre accesible queda vacío (el ícono es `aria-hidden`).
 
 ## Acceso al contenido (Punto de negocio)
 
-El listado (`home`) y el detalle (`apunte_detail`) son **pÃºblicos**: los anÃ³nimos ven tÃ­tulo, materia,
-cÃ³digo, profesor, autor, fecha y un extracto. Lo que exige sesiÃ³n se decide en
+El listado (`home`) y el detalle (`apunte_detail`) son **públicos**: los anónimos ven título, materia,
+código, profesor, autor, fecha y un extracto. Lo que exige sesión se decide en
 `templates/apunte_detail.html` con un `{% if user.is_authenticated %}`:
 
-- Autenticado: descripciÃ³n completa, embed de YouTube (vÃ­a `youtube_embed`) y botÃ³n "Descargar PDF".
-- AnÃ³nimo: `{{ apunte.descripcion|truncatewords:40|linebreaks }}`, la tarjeta `.au-gate` con el CTA, y
+- Autenticado: descripción completa, embed de YouTube (vía `youtube_embed`) y botón "Descargar PDF".
+- Anónimo: `{{ apunte.descripcion|truncatewords:40|linebreaks }}`, la tarjeta `.au-gate` con el CTA, y
   links a `{% url 'login' %}?next={{ request.path }}` y `{% url 'registro' %}`.
 
-Al agregar campos al detalle, decime vos si van del lado pÃºblico o del lado bloqueado, y mantenÃ© el
-`{% if %}` en el template. **No** agregues `LoginRequiredMixin` a `ApunteDetailView`: el detalle es pÃºblico
-por diseÃ±o, el bloqueo es de contenido, no de vista. `ApunteCreateView` sÃ­ lleva `LoginRequiredMixin`
-(anÃ³nimo â†’ `302` a `/login/?next=/apuntes/nuevo/`, cubierto por `test_upload_requires_authentication`).
+Al agregar campos al detalle, decime vos si van del lado público o del lado bloqueado, y mantené el
+`{% if %}` en el template. **No** agregues `LoginRequiredMixin` a `ApunteDetailView`: el detalle es público
+por diseño, el bloqueo es de contenido, no de vista. `ApunteCreateView` sí lleva `LoginRequiredMixin`
+(anónimo → `302` a `/login/?next=/apuntes/nuevo/`, cubierto por `test_upload_requires_authentication`).
 El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 
 ## Datos iniciales
 
-- `Apunte.materia` es obligatorio y solo se creaba desde el admin: sin materias **no se puede publicar nada**. `cargar_datos_iniciales` lo resuelve con `update_or_create`, es **idempotente** (reejecutable sin duplicar). EditÃ¡ la lista `MATERIAS` en `core/management/commands/cargar_datos_iniciales.py` para adaptarla a la carrera; `--con-profesores` agrega profesores de ejemplo.
-- `db.sqlite3` estÃ¡ gitignored: un clone nuevo arranca sin datos. CorrÃ© `migrate` + `cargar_datos_iniciales` + `createsuperuser`.
+- `Apunte.materia` es obligatorio y solo se creaba desde el admin: sin materias **no se puede publicar nada**. `cargar_datos_iniciales` lo resuelve con `update_or_create`, es **idempotente** (reejecutable sin duplicar). Editá la lista `MATERIAS` en `core/management/commands/cargar_datos_iniciales.py` para adaptarla a la carrera; `--con-profesores` agrega profesores de ejemplo.
+- `db.sqlite3` está gitignored: un clone nuevo arranca sin datos. Corré `migrate` + `cargar_datos_iniciales` + `createsuperuser`.
 
 ## PWA (instalable en el celular)
 
 - `static/manifest.json`, `static/js/sw.js`, `static/js/app.js`, `static/offline.html`, `static/icons/*.png`.
-- Los iconos PNG **se generan por cÃ³digo**: `manage.py generar_iconos` (usa Pillow, ya dependencia). CorrÃ©lo si cambiÃ¡s el color de la marca o agregÃ¡s un tamaÃ±o; despuÃ©s commiteÃ¡ los PNG.
-- Para invalidar cachÃ©s tras un deploy, cambiÃ¡ `CACHE_VERSION` en `static/js/sw.js`.
-- El SW solo se registra en contexto seguro (https o localhost). Navegaciones van **network-first** a propÃ³sito: en desarrollo una recarga siempre trae el CSS fresco. Si aun asÃ­ ves CSS viejo: DevTools â†’ Application â†’ Service Workers â†’ Unregister.
-- Selectores del botÃ³n de tema anclan en `html[data-bs-theme=...]`, **no** en `[data-bs-theme=...]`: el `<nav>` tambiÃ©n lleva `data-bs-theme="dark"` y sin anclar en `html` los dos iconos quedan visibles.
-- BotÃ³n "Instalar app": `#btn-instalar` en `templates/base.html` arranca con `d-none` y `instalarApp()` en `static/js/app.js` lo muestra solo al recibir `beforeinstallprompt`. El `preventDefault()` en ese evento es **obligatorio**: sin Ã©l el navegador muestra su propio minibanner y el botÃ³n nunca dispara. iOS Safari no emite ese evento (se instala por Compartir â†’ Agregar a pantalla de inicio), asÃ­ que ahÃ­ el botÃ³n queda oculto a propÃ³sito. Si lo mostrÃ¡s siempre, rompÃ©s el contrato de "solo si el navegador lo soporta".
+- Los iconos PNG **se generan por código**: `manage.py generar_iconos` (usa Pillow, ya dependencia). Corrélo si cambiás el color de la marca o agregás un tamaño; después commiteá los PNG.
+- Para invalidar cachés tras un deploy, cambiá `CACHE_VERSION` en `static/js/sw.js`.
+- El SW solo se registra en contexto seguro (https o localhost). Navegaciones van **network-first** a propósito: en desarrollo una recarga siempre trae el CSS fresco. Si aun así ves CSS viejo: DevTools → Application → Service Workers → Unregister.
+- Selectores del botón de tema anclan en `html[data-bs-theme=...]`, **no** en `[data-bs-theme=...]`: el `<nav>` también lleva `data-bs-theme="dark"` y sin anclar en `html` los dos iconos quedan visibles.
+- Botón "Instalar app": `#btn-instalar` en `templates/base.html` es la señal de que la app es una PWA, así que **se muestra siempre** (icono `bi-phone`, `aria-label` propio y `aria-describedby` a `#ayuda-instalar`). Al apretarlo **siempre se ofrece la instalación**, pero cómo depende del navegador:
+  - Con `beforeinstallprompt` capturado: va al prompt nativo y se oculta el botón si lo aceptaron. El evento es de un solo uso: después de `prompt()` el navegador lo descarta.
+  - El evento puede tardar en dispararse: el click espera `MS_ESPERA_EVENTO` (1200 ms) antes de rendirse. Sin esa carrera, apretar apenas carga la caía en el aviso manual aunque el prompt esté por llegar.
+  - iOS Safari nunca lo dispara: sale `.au-toast-instalar` con el camino manual (Compartir > Agregar a pantalla de inicio).
+  - Si el evento llega con el popup abierto, `pintarPopup()` lo repinta y aparece el botón `data-accion="instalar"`, que sí dispara el prompt real.
+- El popup de instalación va **anclado con `position: fixed`** abajo a la derecha: insertado en el flujo del `header` empujaba la página y se veía feo. Se cierra solo a los `MS_POPUP` (8000 ms), con una barra de cuenta regresiva; el botón de cerrar es `data-accion="cerrar"`. Los clicks se atienden por **delegación** en el popup, no en cada botón, porque el cuerpo se repinta cuando llega el evento.
+- **El tiempo en milisegundos vive solo en el JS**: `MS_POPUP` se pasa al CSS como `--au-toast-duracion` para que la barra y el auto-cierre no se desincronicen.
+- El `preventDefault()` en `beforeinstallprompt` es **obligatorio**: sin él el navegador muestra su propio minibanner y el botón nunca dispara.
+- `ocultar()` corre cuando `display-mode: standalone` o con el evento `appinstalled`.
+- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, y que `CACHE_VERSION` sea `"v3"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
 - **La PWA web es suficiente** para el alcance del TP: instalable desde Chrome (Android) y Safari (iOS) sin
-  build ni tienda. Si algÃºn dÃ­a se pide un `.apk`, es un paso aparte con Bubblewrap/TWA y **requiere un
-  dominio HTTPS pÃºblico** para que Google valide el asset link; no se puede empaquetar apuntando a
+  build ni tienda. Si algún día se pide un `.apk`, es un paso aparte con Bubblewrap/TWA y **requiere un
+  dominio HTTPS público** para que Google valide el asset link; no se puede empaquetar apuntando a
   `localhost` o a la red del facultad.
 
 ## Trampas
 
-- `AUTH_USER_MODEL = "core.UsuarioCustom"`. Cambiar el modelo de usuario o sus campos requiere migraciÃ³n nueva; borrar migraciones de `core` rompe la DB.
-- Agregar un campo a un modelo NO crea la migraciÃ³n solo. Siempre `makemigrations core` junto al cambio de `models.py` (el CI corre `makemigrations --check` y falla si te olvidaste).
-- El listado pagina de a 12 (`PUNTOS_POR_PAGINA`). En el template nunca llames `page_obj.previous_page_number` / `next_page_number` sin `{% if page_obj.has_previous %}` / `has_next %}`: si no existen esas pÃ¡ginas, Django lanza `EmptyPage` y el 500 revienta la vista.
-- La conversiÃ³n de URL de YouTube a embed vive en el filtro `youtube_embed` de `core/templatetags/apuntes_extras.py`, no en las vistas.
-- `settings.py` lee `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_LOG_LEVEL` y `DJANGO_SECURE_PROXY_HEADER` del entorno. No hay `.env` automÃ¡tico: exportÃ¡ las variables (ver `.env.example`). Con `DEBUG=0` se activan `SECURE_SSL_REDIRECT`, cookies seguras y HSTS.
-- `SECURE_PROXY_SSL_HEADER` es indispensable detrÃ¡s de nginx/Cloudflare: sin Ã©l, `SECURE_SSL_REDIRECT` genera un loop de redirecciones.
-- **En producciÃ³n `media/` NO se sirve**: `config/urls.py` solo lo expone con `DEBUG=True`, asÃ­ que el botÃ³n "Descargar PDF" da 404. Hay que servir `/media/` y `/static/` desde el servidor web (nginx). Alternativa: agregar WhiteNoise.
-- **El gating de contenido es solo de template**: el HTML anÃ³nimo no incluye la URL del PDF, pero `/media/...` sigue siendo un GET servible para cualquiera que conozca la ruta. Con `DEBUG=True` (dev) es una fuga real; en producciÃ³n depende de cÃ³mo configures nginx: **no expongas `/media/` de forma anÃ³nima** si querÃ©s que el bloqueo se sostenga (nginx con `auth_request` o-storage privado + URLs firmadas). Si en algÃºn momento necesitÃ¡s bloqueo a nivel archivo, el camino es una vista de descarga con `login_required` + `FileResponse`, no un `if` en el template.
-- El service worker cachea navegaciones network-first, asÃ­ que una pÃ¡gina de detalle cacheadaoffline puede mostrarse sin el botÃ³n de descarga. Es un caso borde aceptado; si molesta, excluÃ­ `/apuntes/` de `CACHE_NAVEGACION` en `static/js/sw.js` y bumpeÃ¡ `CACHE_VERSION`.
-- Con `DEBUG=True` Django muestra su 404 tÃ©cnica y **ignora `templates/404.html`**. Para revisar el 404 real probalo con `DEBUG=False`.
+- `AUTH_USER_MODEL = "core.UsuarioCustom"`. Cambiar el modelo de usuario o sus campos requiere migración nueva; borrar migraciones de `core` rompe la DB.
+- Agregar un campo a un modelo NO crea la migración solo. Siempre `makemigrations core` junto al cambio de `models.py` (el CI corre `makemigrations --check` y falla si te olvidaste).
+- El listado pagina de a 12 (`PUNTOS_POR_PAGINA`). En el template nunca llames `page_obj.previous_page_number` / `next_page_number` sin `{% if page_obj.has_previous %}` / `has_next %}`: si no existen esas páginas, Django lanza `EmptyPage` y el 500 revienta la vista.
+- La conversión de URL de YouTube a embed vive en el filtro `youtube_embed` de `core/templatetags/apuntes_extras.py`, no en las vistas.
+- `settings.py` lee `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_LOG_LEVEL` y `DJANGO_SECURE_PROXY_HEADER` del entorno. No hay `.env` automático: exportá las variables (ver `.env.example`). Con `DEBUG=0` se activan `SECURE_SSL_REDIRECT`, cookies seguras y HSTS.
+- `SECURE_PROXY_SSL_HEADER` es indispensable detrás de nginx/Cloudflare: sin él, `SECURE_SSL_REDIRECT` genera un loop de redirecciones.
+- **En producción `media/` NO se sirve**: `config/urls.py` solo lo expone con `DEBUG=True`, así que el botón "Descargar PDF" da 404. Hay que servir `/media/` y `/static/` desde el servidor web (nginx). Alternativa: agregar WhiteNoise.
+- **El bloqueo del PDF ya no es solo de template**: `ApunteArchivoView` es el gating real (`LoginRequiredMixin` + `FileResponse`). Lo que sigue abierto es la ruta cruda: con `DEBUG=True`, `config/urls.py` sirve `/media/apuntes_pdf/...` a cualquiera que la conozca. Para que se sostenga en producción, serví `/media/` con `auth_request` o almacenamiento privado + URLs firmadas.
+- El service worker cachea navegaciones network-first, así que una página de detalle cacheadaoffline puede mostrarse sin el botón de descarga. Es un caso borde aceptado; si molesta, excluí `/apuntes/` de `CACHE_NAVEGACION` en `static/js/sw.js` y bumpeá `CACHE_VERSION`.
+- Con `DEBUG=True` Django muestra su 404 técnica y **ignora `templates/404.html`**. Para revisar el 404 real probalo con `DEBUG=False`.
 - `Apunte.archivo` solo acepta `.pdf` y hasta 10 MB (`core/validators.py`, `TAMANIO_MAXIMO_PDF`). `apuntes_publicados`, `apuntes`, `calificaciones` son los `related_name` de los FKs. `related_name` solapado = `ImproperlyConfigured` al arrancar.
 - `ALLOWED_HOSTS` incluye `testserver` por default porque los tests lo necesitan como header.
-- **El proyecto vive dentro de OneDrive y SQLite sincronizado por OneDrive se puede corromper.** Si `check` falla con "database is locked" o `integrity_check` no da `ok`, movÃ© el repo fuera de OneDrive o el `db.sqlite3` a otra carpeta.
-- El runner de tests corre con `DEBUG=False`, asÃ­ que **no** sirve `media/`: un test que GETee `apunte.archivo.url` necesita `override_settings(DEBUG=True)` y debe leer `streaming_content`, no `content`.
+- **El proyecto vive dentro de OneDrive y SQLite sincronizado por OneDrive se puede corromper.** Si `check` falla con "database is locked" o `integrity_check` no da `ok`, mové el repo fuera de OneDrive o el `db.sqlite3` a otra carpeta.
+- El runner de tests corre con `DEBUG=False`, así que **no** sirve `media/`: un test que GETee `apunte.archivo.url` necesita `override_settings(DEBUG=True)` y debe leer `streaming_content`, no `content`.
 
 ## Tests
 
-- La suite aÃ­sla el filesystem: `DatosDePruebaMixin` (en `core/tests.py`) levanta un `MEDIA_ROOT` temporal por clase con `override_settings`. NingÃºn test escribe en `media/` real â€” mantenelo asÃ­ si agregÃ¡s tests.
-- No borres archivos de `media/` con `assert` sobre rutas: usÃ¡ `SimpleUploadedFile` y el `MEDIA_ROOT` temporal.
+- La suite aísla el filesystem: `DatosDePruebaMixin` (en `core/tests.py`) levanta un `MEDIA_ROOT` temporal por clase con `override_settings`. Ningún test escribe en `media/` real — mantenelo así si agregás tests.
+- No borres archivos de `media/` con `assert` sobre rutas: usá `SimpleUploadedFile` y el `MEDIA_ROOT` temporal.
 - Tests del gating (en `PlataformaViewsTests`): `test_anonimo_ve_la_lista_de_apuntes`, `test_anonimo_ve_el_detalle_sin_el_contenido_bloqueado` (asserta `assertNotContains` de `/media/`, `<iframe`, "Descargar PDF"), `test_anonimo_solo_ve_un_extracto_de_la_descripcion`, `test_autenticado_ve_el_detalle_con_la_descarga_habilitada`, `test_autenticado_ve_el_video_embebido`.
-- Tests del acceso (en `PlataformaViewsTests`): `test_login_creates_session_and_honors_next`, `test_login_with_wrong_password_does_not_open_session`, `test_login_page_disables_native_validation`, `test_registration_password_labels_stay_spanish_with_errors`, `test_form_fields_expose_the_ids_aria_describedby_points_to`. El del login faltaba: sin Ã©l los dos bugs de arriba entraron sin que nada los delatara.
-- `test_detail_embeds_supported_youtube_url_and_offers_download` **requiere `force_login`**: asserts del embed + descarga, y el embed ya no se renderiza para anÃ³nimos.
-- Ojo con `assertContains(response, "Iniciar sesiÃ³n")`: el template usa el carÃ¡cter real, no `&oacute;`. Con entidades HTML el assert falla aunque el texto se vea bien en el navegador.
-- **`PlantillasSanidadTests.test_no_hay_comentarios_django_multilinea`**: escanea todos los `.html` de `templates/` y falla si alguna lÃ­nea abre `{#` sin cerrarla. Es la red de seguridad del lexer; no lo borres.
+- Tests del acceso (en `PlataformaViewsTests`): `test_login_creates_session_and_honors_next`, `test_login_with_wrong_password_does_not_open_session`, `test_login_page_disables_native_validation`, `test_registration_password_labels_stay_spanish_with_errors`, `test_form_fields_expose_the_ids_aria_describedby_points_to`. El del login faltaba: sin él los dos bugs de arriba entraron sin que nada los delatara.
+- `test_detail_embeds_supported_youtube_url_and_offers_download` **requiere `force_login`**: asserts del embed + descarga, y el embed ya no se renderiza para anónimos.
+- Ojo con `assertContains(response, "Iniciar sesión")`: el template usa el carácter real, no `&oacute;`. Con entidades HTML el assert falla aunque el texto se vea bien en el navegador.
+- **`PlantillasSanidadTests.test_no_hay_comentarios_django_multilinea`**: escanea todos los `.html` de `templates/` y falla si alguna línea abre `{#` sin cerrarla. Es la red de seguridad del lexer; no lo borres.
 - `test_el_html_renderizado_no_muestra_sintaxis_de_template` pide `home`, `login` y `registro` y verifica que el HTML no contenga `{#`, `#}` ni `{%`.
 
 ## Git
 
 - Rama de trabajo: `desarrollo`.
-- Commits en conventional-commit y **en espaÃ±ol**: `feat: agrega bÃºsqueda por materia`, `fix: ...`. Solo commiteÃ¡ si el usuario lo pide.
-- **Regla de `.gitattributes`**: en la Ãºltima coincidencia gana. `*.bat text eol=crlf` seguido de `*.bat -text` se anula: los `.bat` quedan como binarios. No pongas las dos.
-- **`.gitignore` gana la Ãºltima coincidencia tambiÃ©n**: una lÃ­nea `!.env.example` seguida de otra `.env.example` deja el archivo ignorado. No repitas la regla al final.
-- `abrir_opencode.bat` es personal: estÃ¡ des-trackeado (`git rm --cached`) y listado en `.gitignore`. Sigue en el disco pero nunca se sube.
-- `AGENTS.md` **sÃ­ se versiona**: no lo pongas en `.gitignore`. Es documentaciÃ³n de convenciones y cualquier agente que clone el repo lo necesita.
+- Commits en conventional-commit y **en español**: `feat: agrega búsqueda por materia`, `fix: ...`. Solo commiteá si el usuario lo pide.
+- **Regla de `.gitattributes`**: en la última coincidencia gana. `*.bat text eol=crlf` seguido de `*.bat -text` se anula: los `.bat` quedan como binarios. No pongas las dos.
+- **`.gitignore` gana la última coincidencia también**: una línea `!.env.example` seguida de otra `.env.example` deja el archivo ignorado. No repitas la regla al final.
+- `abrir_opencode.bat` es personal: está des-trackeado (`git rm --cached`) y listado en `.gitignore`. Sigue en el disco pero nunca se sube.
+- `AGENTS.md` **sí se versiona**: no lo pongas en `.gitignore`. Es documentación de convenciones y cualquier agente que clone el repo lo necesita.
 - Los `__pycache__/*.pyc` estuvieron trackeados por un commit roto; ya se des-trackearon. No los vuelvas a agregar: ensucian el diff con binarios y rompen las herramientas que parsean el repo.
 - `core.autocrlf=true` con `core.safecrlf=false`: sin esto, `git add` escupe `LF will be replaced by CRLF` y, si `safecrlf` estuviera en `true`, aborta el commit con `fatal: CRLF would be replaced by LF`.
+
+## Plan de estudios (51 materias)
+
+- `Materia.anio` es `PositiveSmallIntegerField` con `Materia.ANIOS` (1..5). La lista vive en
+  `MATERIAS` de `core/management/commands/cargar_datos_iniciales.py` como tuplas `(codigo, nombre, anio)`.
+  Cambiala ahí y corre `manage.py cargar_datos_iniciales`.
+- **Reutilizá los códigos que ya existen** (`ALG`, `POO1/2/3`, `BD`, `BD2`, `SO`, `ANALISIS`, `REDES`) en vez de
+  crear otros: el comando usa `update_or_create` con el código como clave, así que renombrar un código
+  huérfano el apunte que lo apunta.
+- `--limpiar` borra solo las materias fuera de la lista **con 0 apuntes** y avisa por stdout las que tienen
+  apuntes sin borrarlas. Nunca borra una materia con apuntes aunque esté fuera del plan.
+- El select de `ApunteForm` arma los optgroups **en `__init__`** leyendo el queryset: `choices` se
+  sobreescribe con `[(etiqueta_año, [(pk, nombre), ...]), ...]`. El `label_from_instance` ya no alcanza
+  para grouping, y poner el año en cada opción es redundante con el encabezado del grupo.
+
+## Preview del PDF
+
+- `Apunte.preview_pdf` es un `ImageField` con `upload_to="previews/"`. `core/previews.py` renderiza la
+  **página 1** con pypdfium2 + Pillow y la deja en PNG de 900px de ancho.
+- **Todo falla blando**: `generar_preview` devuelve `False` con un `logger.warning` si el PDF está
+  corrupto, protegido o la librería no está. Publicar un apunte nunca depende de la preview.
+- `ApuntePreviewView` (pública) sirve los **bytes** del PNG con `preview_bytes()`, no la URL del campo.
+  Por eso el gating no depende de que `/media/` esté servido.
+- El nombre del archivo lleva `secrets.token_hex(8)`. `borrar_preview_anterior` lo borra del disco antes
+  de generar uno nuevo: cambiar el PDF no puede dejar la imagen de la página anterior dando vueltas.
+- En `ApunteUpdateView` la preview se regenera **solo si se subió un PDF nuevo**. Sin esa guarda, editar
+  el título re-renderiza la imagen innecesamente.
+- Tests: el `PDF` de `core/tests.py` **no es un PDF válido**, así que `generar_preview` devuelve `False` a
+  propósito y eso es lo que asserta `test_generar_preview_no_rompe_con_un_pdf_invalido`. Para probar el
+  camino feliz, `_escribir_pdf_valido` arma un PDF de una página a mano (xref incluido) y se sube primero
+  un archivo cualquiera: `apunte.archivo.path` levanta `ValueError` si el `FieldFile` no tiene nombre.
+- Para los apuntes ya cargados: `manage.py generar_previews` (idempotente, `--rehacer` regenera).
+
+## Resumen del video
+
+- oEmbed (`core/youtube.py`) devuelve **solo título y canal**: no hay transcripción ni descripción. El
+  resumen combina `titulo_video` + la descripción del autor (`resumenes.analizar_video`).
+- **Descartado a propósito**: YouTube Data API (necesita key y cuota), `youtube-transcript-api` (429 desde
+  IPs de datacenter) y scraping de `/watch` (también 429). No los reintentes sin confirmar.
+- `Apunte.titulo_video` / `canal_video` se llenan al publicar y, si faltan, cuando el autor genera el
+  resumen. Los tests **mockean `urllib.request.urlopen`**: la suite no toca la red.
+- `titulos_importantes()` descarta los trozos que solo marcan la parte del video ("parte 2", "Tema 4") con
+  `_nombra_un_tema`. Ojo: "parte 2 de herencia" **sí** se conserva, porque "herencia" nombra algo.
+- El resumen es **público**; el botón de generar sigue siendo del autor (`ApunteResumenView`).
+
+## Gating del PDF y del video
+
+- El listado y el detalle son públicos. Lo bloqueado es **contenido**, y se decide en el template.
+- El botón "Descargar PDF" **sí aparece para el anónimo, deshabilitado**, con `aria-describedby` apuntando
+  al texto "Requiere iniciar sesión". Es una decisión de producto: el visitante tiene que ver que el apunte
+  es descargable y que le falta iniciar sesión. Lo que no puede ver es la URL.
+- El PDF completo ya **no** se enlaza a `{{ apunte.archivo.url }}`: pasa por `ApunteArchivoView`
+  (`LoginRequiredMixin` + `FileResponse`). Los asserts de `test_anonimo_ve_el_detalle_sin_el_contenido_bloqueado`
+  y `test_autenticado_ve_el_detalle_con_la_descarga_habilitada` assertan las dos cosas: el botón visible y
+  la URL ausente.
+- En desarrollo `config/urls.py` sigue sirviendo `MEDIA_URL` con `DEBUG=True`, así que `/media/apuntes_pdf/...`
+  es un GET servible si alguien conoce la ruta. Para que el bloqueo se sostenga en producción, serví
+  `/media/` con `auth_request` o con almacenamiento privado + URLs firmadas.
+- El anónimo sin video no ve ninguna tarjeta de bloqueo: la sección solo aparece si `apunte.url_youtube`.
+
+## CI
+
+- `.github/workflows/ci.yml` corre en cada push a `desarrollo`/`main`: `pip install -r requirements.txt`,
+  `check`, `makemigrations --check --dry-run`, `test`, `check --deploy`.
+- **Instalá dependencias en `requirements.txt`, no en el workflow.** Las versiones están pineadas ahí
+  (Django 5.2.17, Pillow 12.3.0, pypdfium2 5.14.0). Si el workflow lista paquetes a mano, agregar una
+  dependencia al proyecto rompe el CI con `ModuleNotFoundError` aunque en local ande todo bien.
+- `settings.py` tiene `CORRIENDO_TESTS = "test" in sys.argv` y `SECURE_SSL_REDIRECT = not DEBUG and not
+  CORRIENDO_TESTS`. **Sin ese guard el CI estaba rojo en cada push**: el job exporta `DJANGO_DEBUG=0`, y el
+  cliente de tests de Django habla http, así que `SecurityMiddleware` devolvía 301 en cada GET y ningún
+  assert de `status_code 200` se cumplía. El guard apaga **solo** el redirect; cookies seguras y HSTS
+  siguen igual (`EntornoDeTestsTests` lo verifica con un subproceso).
+- `DJANGO_SECRET_KEY` del CI tiene que tener 50+ caracteres o `check --deploy` avisa con `security.W009`.
+  Sale con código 0 igual, pero queda limpio.
 
 ## Pendiente (no es bug)
 
 - `Profesor` se usa como select opcional en `ApunteForm` y como filtro del listado, pero no hay UI para crear ni editar profesores: solo se cargan desde el admin o con `cargar_datos_iniciales --con-profesores`.
+- `resumen_funcionalidades.pdf` está desactualizado: no menciona el plan de 51 materias, la preview del
+  PDF ni el resumen del video.
 
 ## Trampas de las features agregadas (leelas antes de tocar esto)
 
 - **`EsAutorMixin` necesita `get_test_func`.** `UserPassesTestMixin` busca un metodo llamado `test_<NombreDeLaClaSE>`; como el mixin se llama `EsAutorMixin`, un `test_es_autor` no se encuentra solo y `get_test_func` levanta `NotImplementedError` en **todas** las vistas de autor (editar, borrar, resumen). Devolver `return self.test_es_autor` a mano.
 - **`{% if n <= promedio %}` no funciona en un template.** `n` sale de iterar `"12345"` (un caracter) y `promedio` es un float: la comparacion nunca se cumple y todas las estrellas salen vacias. `_estrellas()` en `core/views.py` devuelve los indices llenos y el template usa `{% if n in estrellas_promedio %}`.
 - **`{{ promedio }}` sale como `3,5` en `es-ar`.** Si un test o un CSV necesita el punto decimal, `{{ promedio|unlocalize }}` con `{% load l10n %}`.
-- **No se puede pasar una cadena con comillas a un filtro de template:** `{{ apunte.palabras_clave.split:"," }}` es `TemplateSyntaxError`. El split se hace en `ApunteDetailView.get_context_data` y llega como `palabras_clave_lista`.
+- **No se puede pasar una cadena con comillas a un filtro de template:** `{{ apunte.palabras_clave.split:"," }}` es `TemplateSyntaxError`. El split se hace en `ApunteDetailView.get_context_data` y llega como `palabras_clave_lista`. Lo mismo con `titulos_importantes_lista`, que se calcula ahí con `resumenes.titulos_importantes()` en vez de releer el resumen ya formateado.
+- **`CORRIENDO_TESTS` se evalúa en `settings.py` al importar**, no en cada acceso a `settings`. Un `override_settings(DEBUG=False)` en un test NO cambia `SECURE_SSL_REDIRECT`: el valor ya quedó calculado con `sys.argv` de la invocación. `EntornoDeTestsTests` arranca subprocesos con `DJANGO_DEBUG=0` y `sys.argv` parcheado justamente para medir lo que ve el CI.
+- **`preview_pdf` es un `ImageField` sobre un PNG generado, no un upload.** Por eso en los tests hay que escribir un PDF válido a mano (`_escribir_pdf_valido`) para probar el camino feliz: el `PDF` constante de la suite es un texto cualquiera y `generar_preview` devuelve `False` a propósito.
 - **`BootstrapFormMixin` consulta `self.errors` dentro de su `__init__`.** Eso dispara `full_clean()` -> `clean()` de tu form **antes** de que termines el `__init__`. Si tu `clean()` usa un atributo propio, asignalo antes de llamar a `super().__init__()` o el atributo todavia no existe.
 - **`CalificacionComentarioForm` recibe `apunte` y `usuario` por keyword** desde `ApunteComentarioCreateView.get_form_kwargs`. No accomplishes lo mismo poniendo el apunte en `instance`: `clean()` corre antes de que `form_valid` lo asigne y el chequeo de "ya calificaste" no encontraria nada.
 - **`ApunteCsvView` hereda de `ListView` solo para reutilizar `FiltrosApuntesMixin`**, pero su `get()` escribe la respuesta a mano. No lleva `LoginRequiredMixin` a proposito: el listado es publico y el CSV sale de la misma queryset.

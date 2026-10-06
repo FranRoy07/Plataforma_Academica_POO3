@@ -2,7 +2,7 @@ from django import forms
 from django.contrib.auth import forms as auth_forms
 from django.core.exceptions import ValidationError
 
-from .models import Apunte, CalificacionComentario, UsuarioCustom
+from .models import Apunte, CalificacionComentario, Materia, UsuarioCustom
 
 
 class BootstrapFormMixin:
@@ -93,8 +93,20 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["materia"].queryset = self.fields["materia"].queryset.order_by(
-            "nombre"
+            "anio", "nombre"
         )
+        # Optgroups por año. El choices del modelo viene en (valor, etiqueta)
+        # plano, así que se agrupa acá para que el select muestre "1.º año",
+        # "2.º año", etc. La etiqueta de cada opción es solo el nombre: el año
+        # ya está en el encabezado del grupo.
+        grupos = {}
+        for materia in self.fields["materia"].queryset:
+            grupos.setdefault(materia.anio, []).append((materia.pk, materia.nombre))
+        etiqueta_anio = dict(Materia.ANIOS)
+        self.fields["materia"].choices = [
+            (etiqueta_anio.get(anio, str(anio)), opciones)
+            for anio, opciones in sorted(grupos.items())
+        ]
         self.fields["profesor"].queryset = self.fields["profesor"].queryset.order_by(
             "apellido", "nombre"
         )

@@ -11,7 +11,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DJANGO_DEBUG: "0"
-      DJANGO_SECRET_KEY: "clave-solo-para-ci-no-usar-en-produccion-0000"
+      # Clave falsa para el CI. Tiene 50+ caracteres para que `check --deploy`
+      # no se queje (security.W009), pero es de prueba: nunca la uses en real.
+      DJANGO_SECRET_KEY: "clave-solo-para-el-ci-de-la-plataforma-academica-no-usar-en-produccion-0000"
       DJANGO_ALLOWED_HOSTS: "testserver,localhost"
 
     steps:
@@ -21,12 +23,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Versiones pineadas a las verificadas en el proyecto, para que el CI
-      # no se mueva solo cuando sale un parche nuevo.
+      # Se instala requirements.txt y no una lista de paquetes aca: las
+      # versiones estan pineadas ahi (Django, Pillow, pypdfium2). Si alguien
+      # agrega una dependencia al proyecto y no a ese archivo, el CI falla con
+      # ModuleNotFoundError aunque en local ande todo bien.
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install "Django==5.2.17" "Pillow==12.3.0"
+          pip install -r requirements.txt
 
       - name: Chequeos de configuracion
         run: |

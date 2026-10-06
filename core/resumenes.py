@@ -127,3 +127,89 @@ def analizar_descripcion(texto, limite=10, oraciones=3):
     """Devuelve (palabras_clave_texto, resumen) listo para guardar en el modelo."""
     claves = extraer_palabras_clave(texto, limite=limite)
     return ", ".join(claves), mini_resumen(texto, oraciones=oraciones)
+
+
+# Un titulo de YouTube suele traer el tema entre parentesis o despues de un
+# separador: "POO III - herencia (parte 2)", "Explicacion de polimorfismo".
+# Eso es lo que el usuario quiere ver como "titulos importantes".
+_RE_TITULO_SEPARADOR = re.compile(r"\s*[-–—|:]\s*")
+_RE_PARENTESIS = re.compile(r"\(([^)]{3,80})\)")
+# Pedazos que no nombran un tema, solo marcan la parte del video. Se filtran
+# solo si el trozo es ENTERAMENTE uno de estos: "parte 2 de herencia" tiene que
+# sobrevivir, porque "herencia" es justamente el tema.
+_PARTICULAS_TITULO = frozenset(
+    """
+    parte capitulo tema clase parcial taller epoca final intro introduccion
+    ejemplo resumen explicacion video nueva parte
+    """.split()
+)
+
+
+def _nombra_un_tema(texto):
+    """True si el trozo tiene al menos una palabra que no sea una particula.
+
+    "parte 2" y "Tema 4" son ruido: marcan la parte del video pero no dicen de
+    que es. "parte 2 de herencia" NO es ruido, porque "herencia" si nombra algo.
+    Se usa _RE_PALABRA y no tokenizar() porque acá interesa la palabra cruda,
+    aunque sea corta o stopword ("Programacion con Objetos").
+    """
+    palabras = _RE_PALABRA.findall(quitar_acentos(texto))
+    return any(palabra not in _PARTICULAS_TITULO for palabra in palabras)
+
+
+def titulos_importantes(texto, limite=5):
+    """Saca del titulo del video los fragmentos que nombran el tema.
+
+    Devuelve una lista de strings, sin vacios ni duplicados, en el orden en que
+    aparecen. Si no hay ningun separador util, devuelve el titulo entero: es
+    mejor mostrar "Herencia en POO" que no mostrar nada.
+    """
+    if not texto or not texto.strip():
+        return []
+
+    base = texto.strip()
+    candidatos = []
+
+    for parentesis in _RE_PARENTESIS.findall(base):
+        limpio = parentesis.strip()
+        if len(limpio) >= 3 and _nombra_un_tema(limpio):
+            candidatos.append(limpio)
+
+    for trozo in _RE_TITULO_SEPARADOR.split(base):
+        limpio = trozo.strip(" -–—|:")
+        if limpio and _nombra_un_tema(limpio):
+            candidatos.append(limpio)
+
+    vistos = set()
+    unicos = []
+    for candidato in candidatos:
+        clave = quitar_acentos(candidato.lower())
+        if clave and clave not in vistos:
+            vistos.add(clave)
+            unicos.append(candidato)
+
+    # "Herencia en POO" no tiene separador ni parentesis: el titulo entero es el
+    # unico tema, asi que se muestra tal cual.
+    if not unicos and _nombra_un_tema(base):
+        unicos.append(base)
+    return unicos[:limite]
+
+
+def analizar_video(titulo_video, descripcion, limite_claves=10, oraciones=3):
+    """Analiza el video: el TITULO del video manda, la descripcion completa.
+
+    Devuelve un dict con palabras_clave, resumen y titulos_importantes. oEmbed
+    no entrega transcripcion, asi que el resumen se apoya en el titulo y en lo
+    que escribio el autor; sin video o sin descripcion cae a la descripcion sola.
+    """
+    partes = [p for p in (titulo_video or "", descripcion or "") if p.strip()]
+    texto = " ".join(partes)
+
+    claves, resumen = analizar_descripcion(
+        texto, limite=limite_claves, oraciones=oraciones
+    )
+    return {
+        "palabras_clave": claves,
+        "resumen": resumen,
+        "titulos_importantes": titulos_importantes(titulo_video),
+    }

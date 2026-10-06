@@ -6,6 +6,7 @@ versionado. Los valores por defecto son seguros para desarrollo local.
 
 import logging
 import os
+import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -119,7 +120,16 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # --- Endurecimiento para produccion -------------------------------------
 # Solo se activan cuando DEBUG esta apagado: en desarrollo annoying rompe el flujo.
 
-SECURE_SSL_REDIRECT = not DEBUG
+# CORRIENDO_TESTS: el cliente de pruebas de Django habla HTTP, no HTTPS. Con
+# SECURE_SSL_REDIRECT prendido, TODA peticion de la suite devuelve 301 y ningun
+# assert de status_code 200 se cumple. El CI exporta DJANGO_DEBUG=0, asi que sin
+# este guard el build se pone rojo en cada push por una variable de entorno que
+# no tiene nada que ver con el codigo. Se apaga SOLO el redirect: el resto del
+# endurecimiento sigue igual, y `check --deploy` no lo ve afectado porque nunca
+# corre bajo la suite.
+CORRIENDO_TESTS = "test" in sys.argv
+
+SECURE_SSL_REDIRECT = not DEBUG and not CORRIENDO_TESTS
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_HSTS_SECONDS = 0 if DEBUG else 31536000
