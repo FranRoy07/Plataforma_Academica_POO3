@@ -65,9 +65,6 @@
       <div class="col-12 col-lg-12 d-flex flex-wrap gap-2 justify-content-lg-end">
         <button type="submit" class="btn btn-primary">Aplicar filtros</button>
         <a href="/" class="btn btn-outline-secondary">Limpiar</a>
-        <a href="{% url "apunte_csv" %}?{{ request.GET.urlencode }}" class="btn btn-outline-secondary">
-          <i class="bi bi-download" aria-hidden="true"></i> Exportar CSV
-        </a>
       </div>
     </form>
   </div>

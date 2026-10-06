@@ -18,7 +18,6 @@ urlpatterns = [
     path("perfil/", views.PerfilView.as_view(), name="perfil"),
     path("perfil/editar/", views.PerfilEditView.as_view(), name="perfil_editar"),
     path("apuntes/nuevo/", views.ApunteCreateView.as_view(), name="apunte_nuevo"),
-    path("apuntes/csv/", views.ApunteCsvView.as_view(), name="apunte_csv"),
     path(
         "apuntes/<int:pk>/resumen/",
         views.ApunteResumenView.as_view(),

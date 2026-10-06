@@ -213,8 +213,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 ## Pendiente (no es bug)
 
 - `Profesor` se usa como select opcional en `ApunteForm` y como filtro del listado, pero no hay UI para crear ni editar profesores: solo se cargan desde el admin o con `cargar_datos_iniciales --con-profesores`.
-- `resumen_funcionalidades.pdf` está desactualizado: no menciona el plan de 51 materias, la preview del
-  PDF ni el resumen del video.
+- `resumen_funcionalidades.pdf` está desactualizado.
 
 ## Trampas de las features agregadas (leelas antes de tocar esto)
 
@@ -226,7 +225,5 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - **`preview_pdf` es un `ImageField` sobre un PNG generado, no un upload.** Por eso en los tests hay que escribir un PDF válido a mano (`_escribir_pdf_valido`) para probar el camino feliz: el `PDF` constante de la suite es un texto cualquiera y `generar_preview` devuelve `False` a propósito.
 - **`BootstrapFormMixin` consulta `self.errors` dentro de su `__init__`.** Eso dispara `full_clean()` -> `clean()` de tu form **antes** de que termines el `__init__`. Si tu `clean()` usa un atributo propio, asignalo antes de llamar a `super().__init__()` o el atributo todavia no existe.
 - **`CalificacionComentarioForm` recibe `apunte` y `usuario` por keyword** desde `ApunteComentarioCreateView.get_form_kwargs`. No accomplishes lo mismo poniendo el apunte en `instance`: `clean()` corre antes de que `form_valid` lo asigne y el chequeo de "ya calificaste" no encontraria nada.
-- **`ApunteCsvView` hereda de `ListView` solo para reutilizar `FiltrosApuntesMixin`**, pero su `get()` escribe la respuesta a mano. No lleva `LoginRequiredMixin` a proposito: el listado es publico y el CSV sale de la misma queryset.
-- El boton "Exportar CSV" del listado pasa `?{{ request.GET.urlencode }}` para conservar los filtros.
 - El toggle de ojo de las contrasenas vive en `static/js/app.js`: envuelve cada `input[type=password]` en un `.input-group` y agrega el boton. Usa `data-password-toggleSetup` para no duplicarlo.
 - **`PerfilForm` no expone `username`**: el nombre de usuario no se cambia desde el perfil.

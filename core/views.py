@@ -1,5 +1,3 @@
-import csv
-from io import StringIO
 from pathlib import Path
 
 from django.contrib import messages
@@ -74,19 +72,8 @@ def _estrellas(puntuacion):
     return range(1, int(puntuacion or 0) + 1)
 
 
-def _celda_csv(valor):
-    """Escapa el CSV injection: Excel ejecuta lo que empieza con = + - @."""
-    texto = "" if valor is None else str(valor)
-    if texto[:1] in {"=", "+", "-", "@"}:
-        try:
-            float(texto)
-        except ValueError:
-            return "'" + texto
-    return texto
-
-
 class FiltrosApuntesMixin:
-    """Busqueda, orden y filtros compartidos entre el listado y el CSV."""
+    """Busqueda, orden y filtros compartidos por el listado."""
 
     def get_queryset(self):
         params = self.request.GET
@@ -150,63 +137,6 @@ class ApunteListView(FiltrosApuntesMixin, ListView):
         context = super().get_context_data(**kwargs)
         context.update(self.get_contexto_filtros())
         return context
-
-
-class ApunteCsvView(FiltrosApuntesMixin, ListView):
-    """Exporta el listado ya filtrado a CSV. Respeta los mismos filtros.
-
-    Hereda de ListView solo para reutilizar el mixin de filtros, pero escribe la
-    respuesta a mano: get() no renderiza template ni pagina.
-
-    No lleva LoginRequiredMixin a proposito: el listado es publico y el CSV sale
-    de la misma queryset. Si se exigiera sesion, el boton "Exportar CSV" fallaria
-    justo para los anonimos que si ven los apuntes.
-    """
-
-    model = Apunte
-    context_object_name = "apuntes"
-    paginate_by = None
-
-    ENCABEZADOS = [
-        "Titulo",
-        "Materia",
-        "Codigo",
-        "Profesor",
-        "Autor",
-        "Publicado",
-        "Puntaje promedio",
-        "Calificaciones",
-        "Video",
-    ]
-
-    def get(self, request, *args, **kwargs):
-        filas = [list(self.ENCABEZADOS)]
-        for apunte in self.get_queryset():
-            filas.append(
-                [
-                    _celda_csv(valor)
-                    for valor in (
-                        apunte.titulo,
-                        apunte.materia.nombre,
-                        apunte.materia.codigo,
-                        apunte.profesor or "",
-                        apunte.usuario.username,
-                        apunte.fecha_creacion.strftime("%Y-%m-%d %H:%M"),
-                        f"{apunte.promedio:.2f}" if apunte.promedio is not None else "",
-                        apunte.cantidad_calificaciones or "",
-                        apunte.url_youtube or "",
-                    )
-                ]
-            )
-
-        buffer = StringIO()
-        csv.writer(buffer).writerows(filas)
-
-        respuesta = HttpResponse(
-            buffer.getvalue(), content_type="text/csv; charset=utf-8-sig"
-        )
-        respuesta["Content-Disposition"] = 'attachment; filename="apuntes.csv"'
-        return respuesta
 
 
 class EsAutorMixin(UserPassesTestMixin):
