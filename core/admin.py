@@ -28,10 +28,10 @@ class UsuarioCustomAdmin(UserAdmin):
 
 @admin.register(Materia)
 class MateriaAdmin(admin.ModelAdmin):
-    list_display = ("codigo", "nombre", "carrera")
-    list_filter = ("carrera",)
+    list_display = ("codigo", "nombre", "anio", "carrera")
+    list_filter = ("anio", "carrera")
     search_fields = ("codigo", "nombre")
-    ordering = ("nombre",)
+    ordering = ("anio", "nombre")
 
 
 @admin.register(Profesor)
@@ -52,11 +52,11 @@ class ApunteAdmin(admin.ModelAdmin):
         "tiene_archivo",
         "tiene_youtube",
     )
-    list_filter = ("materia", "profesor", "fecha_creacion")
+    list_filter = ("materia__anio", "materia", "profesor", "fecha_creacion")
     search_fields = ("titulo", "descripcion", "usuario__username", "materia__nombre")
     autocomplete_fields = ("materia", "profesor")
     date_hierarchy = "fecha_creacion"
-    readonly_fields = ("fecha_creacion", "resumen_ia", "palabras_clave")
+    readonly_fields = ("fecha_creacion", "resumen_ia", "palabras_clave", "titulo_video", "canal_video")
     list_select_related = ("materia", "usuario", "profesor")
 
     @admin.display(boolean=True, description="PDF")

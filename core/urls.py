@@ -18,7 +18,6 @@ urlpatterns = [
     path("perfil/", views.PerfilView.as_view(), name="perfil"),
     path("perfil/editar/", views.PerfilEditView.as_view(), name="perfil_editar"),
     path("apuntes/nuevo/", views.ApunteCreateView.as_view(), name="apunte_nuevo"),
-    path("apuntes/csv/", views.ApunteCsvView.as_view(), name="apunte_csv"),
     path(
         "apuntes/<int:pk>/resumen/",
         views.ApunteResumenView.as_view(),
@@ -38,6 +37,18 @@ urlpatterns = [
         "apuntes/<int:apunte_pk>/comentario/nuevo/",
         views.ApunteComentarioCreateView.as_view(),
         name="apunte_comentario_nuevo",
+    ),
+    # Preview de la 1.ª pagina: publica, es lo unico del PDF que ve el anonimo.
+    path(
+        "apuntes/<int:pk>/preview/",
+        views.ApuntePreviewView.as_view(),
+        name="apunte_preview",
+    ),
+    # PDF completo: exige sesion. Reemplaza al link directo a /media/.
+    path(
+        "apuntes/<int:pk>/descargar/",
+        views.ApunteArchivoView.as_view(),
+        name="apunte_descargar",
     ),
     path(
         "apuntes/<int:pk>/",

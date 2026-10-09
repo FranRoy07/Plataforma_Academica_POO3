@@ -1,80 +1,142 @@
-"""Carga las materias (y opcionalmente profesores) que la app necesita para funcionar.
-
-Apunte.materia es obligatorio y no hay UI para crear materias, asi que sin esto
-el formulario de subida queda con un select vacio y nadie puede publicar.
-
-El comando es idempotente: se puede reejecutar cuantas veces quieras sin
-generar duplicados. Editá la lista MATERIAS para adaptarla a tu carrera.
-"""
-
 from django.core.management.base import BaseCommand
-from django.db import transaction
 
 from core.models import Materia, Profesor
 
-# Editá esta lista para que coincida con tu plan de estudios.
+CARRERA = "Licenciatura en Informática"
+
+# (codigo, nombre, anio)
 MATERIAS = [
-    # (codigo, nombre, carrera)
-    ("POO3", "Programación Orientada a Objetos III", "Ingeniería en Sistemas"),
-    ("POO1", "Programación Orientada a Objetos I", "Ingeniería en Sistemas"),
-    ("POO2", "Programación Orientada a Objetos II", "Ingeniería en Sistemas"),
-    ("BD", "Base de Datos", "Ingeniería en Sistemas"),
-    ("BD2", "Base de Datos Avanzada", "Ingeniería en Sistemas"),
-    ("REDES", "Redes y Telecomunicaciones", "Ingeniería en Sistemas"),
-    ("SO", "Sistemas Operativos", "Ingeniería en Sistemas"),
-    ("ALG", "Algoritmos y Estructuras de Datos", "Ingeniería en Sistemas"),
-    ("ANALISIS", "Análisis Matemático", "Ingeniería en Sistemas"),
-    ("FISICA", "Física II", "Ingeniería en Sistemas"),
+    # 1.º año
+    ("TA", "Tecnología Aplicada", 1),
+    ("AGA", "Álgebra y Geometría Analítica", 1),
+    ("ALG", "Algoritmo y Estructura de Datos", 1),
+    ("TSO", "Teoría de Sistemas y Organizaciones", 1),
+    ("PR", "Problemática Regional", 1),
+    ("AC1", "Arquitectura de Computadores I", 1),
+    ("POO1", "Programación con Objetos I", 1),
+    ("APD", "Análisis y Producción del Discurso", 1),
+    ("MD", "Matemática Discreta", 1),
+    # 2.º año
+    ("ANALISIS", "Análisis Matemático I", 2),
+    ("POO2", "Programación con Objetos II", 2),
+    ("ELEC", "Electiva", 2),
+    ("AC2", "Arquitectura de Computadores II", 2),
+    ("LF", "Lenguajes Formales", 2),
+    ("UCS", "Universidad, Ciencia y Sociedad", 2),
+    ("IS1", "Ingeniería de Software I", 2),
+    ("PE", "Probabilidad y Estadística", 2),
+    ("SO", "Sistemas Operativos I", 2),
+    ("BD", "Base de Datos I", 2),
+    ("REDES", "Comunicación y Redes I", 2),
+    # 3.º año
+    ("AM2", "Análisis Matemático II", 3),
+    ("BD2", "Base de Datos II", 3),
+    ("REDES2", "Comunicación y Redes II", 3),
+    ("IS2", "Ingeniería de Software II", 3),
+    ("IUTW", "Interfaces de Usuario y Tecnologías Web", 3),
+    ("POO3", "Programación con Objetos III", 3),
+    ("MAT", "Matemática Aplicada", 3),
+    ("ED", "Explotación de Datos", 3),
+    ("TRED", "Taller de Redes", 3),
+    ("SO2", "Sistemas Operativos II", 3),
+    # 4.º año
+    ("DEPI", "Dirección y Evaluación de Proyectos Informáticos", 4),
+    ("AS", "Arquitectura de Software", 4),
+    ("MSTD", "Modelos, Simulación y Teoría de la Decisión", 4),
+    ("MINV", "Metodología de la Investigación", 4),
+    ("PARAD", "Paradigmas de Programación", 4),
+    ("LPROG", "Lenguajes de Programación", 4),
+    ("INFRA", "Infraestructura de Sistemas", 4),
+    ("DC", "Desarrollo de Compiladores", 4),
+    ("IA", "Inteligencia Artificial", 4),
+    ("PPRAC", "Práctica Profesional", 4),
+    # 5.º año
+    ("OPT1", "Optativa I", 5),
+    ("ALSI", "Aspectos Legales y Sociales de la Informática", 5),
+    ("IS3", "Ingeniería de Software III", 5),
+    ("STRM", "Sistemas de Tiempo Real y Misión Crítica", 5),
+    ("ECO1", "Economía I", 5),
+    ("OPT2", "Optativa II", 5),
+    ("SA", "Seguridad y Auditoría", 5),
+    ("TEOC", "Teoría de la Computación", 5),
+    ("AGO", "Administración y Gestión de las Organizaciones", 5),
+    ("ECO2", "Economía II", 5),
+    ("TF", "Trabajo Final", 5),
 ]
 
-# Opcional, se cargan solo con --con-profesores. Reemplazá por los reales.
 PROFESORES = [
-    # (nombre, apellido)
-    ("Docente", "Ejemplo"),
-    ("Docente", "Demo"),
+    ("Ana", "Gómez"),
+    ("Luis", "Fernández"),
+    ("María", "Sosa"),
+    ("Carlos", "Ruiz"),
 ]
 
 
 class Command(BaseCommand):
-    help = "Carga las materias basicas para que la aplicacion sea usable."
+    help = "Carga las materias y, opcionalmente, profesores de ejemplo."
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--con-profesores",
             action="store_true",
-            help="Tambien crea profesores de ejemplo (util para probar el selector).",
+            help="Crea también profesores de ejemplo.",
+        )
+        parser.add_argument(
+            "--limpiar",
+            action="store_true",
+            help=(
+                "Elimina las materias que no están en la lista y no tienen "
+                "apuntes. Las que sí tienen apuntes se avisan y se conservan."
+            ),
         )
 
-    @transaction.atomic
     def handle(self, *args, **options):
-        creadas, actualizadas = 0, 0
-        for codigo, nombre, carrera in MATERIAS:
-            _, fue_creado = Materia.objects.update_or_create(
+        for codigo, nombre, anio in MATERIAS:
+            Materia.objects.update_or_create(
                 codigo=codigo,
-                defaults={"nombre": nombre, "carrera": carrera},
+                defaults={"nombre": nombre, "carrera": CARRERA, "anio": anio},
             )
-            creadas += fue_creado
-            actualizadas += not fue_creado
-
         self.stdout.write(
-            self.style.SUCCESS(
-                f"Materias: {creadas} creadas, {actualizadas} actualizadas."
-            )
+            self.style.SUCCESS(f"Materias cargadas: {len(MATERIAS)}")
         )
 
-        if not options["con_profesores"]:
-            return
-
-        prof_creados, prof_actualizados = 0, 0
-        for nombre, apellido in PROFESORES:
-            _, fue_creado = Profesor.objects.update_or_create(
-                nombre=nombre, apellido=apellido
+        if options["con_profesores"]:
+            for nombre, apellido in PROFESORES:
+                Profesor.objects.get_or_create(nombre=nombre, apellido=apellido)
+            self.stdout.write(
+                self.style.SUCCESS(f"Profesores cargados: {len(PROFESORES)}")
             )
-            prof_creados += fue_creado
-            prof_actualizados += not fue_creado
 
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"Profesores: {prof_creados} creados, {prof_actualizados} actualizados."
+        if options["limpiar"]:
+            self._limpiar_materias()
+
+    def _limpiar_materias(self):
+        codigos = {codigo for codigo, _, _ in MATERIAS}
+        sobrantes = Materia.objects.exclude(codigo__in=codigos)
+
+        borradas = []
+        conservadas = []
+        for materia in sobrantes:
+            if materia.apuntes.exists():
+                conservadas.append(materia)
+            else:
+                borradas.append(materia)
+
+        for materia in borradas:
+            materia.delete()
+        if borradas:
+            self.stdout.write(
+                self.style.WARNING(
+                    "Materias eliminadas (sin apuntes): "
+                    + ", ".join(m.codigo for m in borradas)
+                )
             )
-        )
+        for materia in conservadas:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"Materia conservada por tener apuntes: {materia.codigo} "
+                    f"- {materia.nombre}"
+                )
+            )
+        if not borradas and not conservadas:
+            self.stdout.write("No hay materias sobrantes para limpiar.")

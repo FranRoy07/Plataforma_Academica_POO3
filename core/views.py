@@ -1,12 +1,11 @@
-import csv
-from io import StringIO
+from pathlib import Path
 
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied
 from django.db.models import Avg, Count, OuterRef, Q
-from django.http import HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotFound
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.views.generic import (
@@ -26,8 +25,11 @@ from .forms import (
     PerfilForm,
     RegistroForm,
 )
-from .models import Apunte, CalificacionComentario, Profesor
-from .resumenes import analizar_descripcion
+from .models import Apunte, CalificacionComentario, Materia, Profesor
+from .previews import generar_preview, preview_bytes
+from .resumenes import analizar_video, titulos_importantes
+from .validators import es_url_youtube
+from .youtube import obtener_metadatos
 
 PUNTOS_POR_PAGINA = 12
 
@@ -70,19 +72,8 @@ def _estrellas(puntuacion):
     return range(1, int(puntuacion or 0) + 1)
 
 
-def _celda_csv(valor):
-    """Escapa el CSV injection: Excel ejecuta lo que empieza con = + - @."""
-    texto = "" if valor is None else str(valor)
-    if texto[:1] in {"=", "+", "-", "@"}:
-        try:
-            float(texto)
-        except ValueError:
-            return "'" + texto
-    return texto
-
-
 class FiltrosApuntesMixin:
-    """Busqueda, orden y filtros compartidos entre el listado y el CSV."""
+    """Busqueda, orden y filtros compartidos por el listado."""
 
     def get_queryset(self):
         params = self.request.GET
@@ -100,6 +91,10 @@ class FiltrosApuntesMixin:
         profesor = params.get("profesor", "").strip()
         if profesor.isdigit():
             queryset = queryset.filter(profesor_id=int(profesor))
+
+        anio = params.get("anio", "").strip()
+        if anio.isdigit() and int(anio) in dict(Materia.ANIOS):
+            queryset = queryset.filter(materia__anio=int(anio))
 
         if params.get("con_video") == "1":
             queryset = queryset.exclude(url_youtube__isnull=True).exclude(url_youtube="")
@@ -119,8 +114,15 @@ class FiltrosApuntesMixin:
             "orden": self.orden_activo(),
             "profesor_seleccionado": self.request.GET.get("profesor", ""),
             "con_video": self.request.GET.get("con_video") == "1",
+            "anio_seleccionado": self.anio_activo(),
+            "anios": Materia.ANIOS,
             "profesores": Profesor.objects.all(),
         }
+
+    def anio_activo(self):
+        """Normaliza el parametro de anio: lo que no es un año valido se descarta."""
+        anio = self.request.GET.get("anio", "").strip()
+        return int(anio) if anio.isdigit() and int(anio) in dict(Materia.ANIOS) else None
 
 
 class ApunteListView(FiltrosApuntesMixin, ListView):
@@ -135,63 +137,6 @@ class ApunteListView(FiltrosApuntesMixin, ListView):
         context = super().get_context_data(**kwargs)
         context.update(self.get_contexto_filtros())
         return context
-
-
-class ApunteCsvView(FiltrosApuntesMixin, ListView):
-    """Exporta el listado ya filtrado a CSV. Respeta los mismos filtros.
-
-    Hereda de ListView solo para reutilizar el mixin de filtros, pero escribe la
-    respuesta a mano: get() no renderiza template ni pagina.
-
-    No lleva LoginRequiredMixin a proposito: el listado es publico y el CSV sale
-    de la misma queryset. Si se exigiera sesion, el boton "Exportar CSV" fallaria
-    justo para los anonimos que si ven los apuntes.
-    """
-
-    model = Apunte
-    context_object_name = "apuntes"
-    paginate_by = None
-
-    ENCABEZADOS = [
-        "Titulo",
-        "Materia",
-        "Codigo",
-        "Profesor",
-        "Autor",
-        "Publicado",
-        "Puntaje promedio",
-        "Calificaciones",
-        "Video",
-    ]
-
-    def get(self, request, *args, **kwargs):
-        filas = [list(self.ENCABEZADOS)]
-        for apunte in self.get_queryset():
-            filas.append(
-                [
-                    _celda_csv(valor)
-                    for valor in (
-                        apunte.titulo,
-                        apunte.materia.nombre,
-                        apunte.materia.codigo,
-                        apunte.profesor or "",
-                        apunte.usuario.username,
-                        apunte.fecha_creacion.strftime("%Y-%m-%d %H:%M"),
-                        f"{apunte.promedio:.2f}" if apunte.promedio is not None else "",
-                        apunte.cantidad_calificaciones or "",
-                        apunte.url_youtube or "",
-                    )
-                ]
-            )
-
-        buffer = StringIO()
-        csv.writer(buffer).writerows(filas)
-
-        respuesta = HttpResponse(
-            buffer.getvalue(), content_type="text/csv; charset=utf-8-sig"
-        )
-        respuesta["Content-Disposition"] = 'attachment; filename="apuntes.csv"'
-        return respuesta
 
 
 class EsAutorMixin(UserPassesTestMixin):
@@ -243,8 +188,32 @@ class ApunteCreateView(LoginRequiredMixin, CreateView):
     def form_valid(self, form):
         form.instance.usuario = self.request.user
         response = super().form_valid(form)
+        # La preview y los metadatos del video se generan despues de guardar:
+        # generar_preview necesita el archivo en disco y el pk ya asignado.
+        self._completar_metadatos(self.object)
         messages.success(self.request, "Tu apunte se publico correctamente.")
         return response
+
+    def _completar_metadatos(self, apunte):
+        """Genera la preview del PDF y trae titulo/canal del video.
+
+        Todo el rodeo es blando: si falla, el apunte se publico igual y el autor
+        puede reintentar con `manage.py generar_previews`.
+        """
+        cambios = []
+
+        if generar_preview(apunte):
+            cambios.append("preview_pdf")
+
+        if es_url_youtube(apunte.url_youtube):
+            datos = obtener_metadatos(apunte.url_youtube)
+            if datos:
+                apunte.titulo_video = datos["titulo"]
+                apunte.canal_video = datos["canal"]
+                cambios += ["titulo_video", "canal_video"]
+
+        if cambios:
+            apunte.save(update_fields=cambios)
 
 
 class ApunteDetailView(DetailView):
@@ -275,6 +244,9 @@ class ApunteDetailView(DetailView):
             for clave in (apunte.palabras_clave or "").split(",")
             if clave.strip()
         ]
+        # Los titulos del video se recalculan del titulo guardado por oEmbed, en
+        # vez de releerlos del resumen: asi el autor ve lo mismo que el anonimo.
+        context["titulos_importantes_lista"] = titulos_importantes(apunte.titulo_video)
         context["promedio"] = (
             round(sum(c.puntuacion for c in calificaciones) / len(calificaciones), 1)
             if calificaciones
@@ -297,7 +269,12 @@ class PerfilView(LoginRequiredMixin, TemplateView):
 
 
 class ApunteResumenView(LoginRequiredMixin, EsAutorMixin, View):
-    """Genera palabras clave y mini resumen de la descripcion, sin IA externa."""
+    """Genera palabras clave, titulos importantes y resumen, sin IA externa.
+
+    El resumen es del VIDEO: combina el titulo que trae oEmbed con la
+    descripcion del autor (ver core.youtube y core.resumenes). Si el apunte no
+    tiene video, analiza solo la descripcion.
+    """
 
     http_method_names = ["post"]
 
@@ -306,21 +283,84 @@ class ApunteResumenView(LoginRequiredMixin, EsAutorMixin, View):
 
     def post(self, request, pk):
         apunte = self.get_object()
-        palabras_clave, resumen = analizar_descripcion(apunte.descripcion)
 
-        apunte.palabras_clave = palabras_clave
-        apunte.resumen_ia = resumen
+        # Si el apunte tiene video y nunca se trajo su titulo, se pide ahora:
+        # el autor puede haber pegado el link antes de que existiera oEmbed.
+        if es_url_youtube(apunte.url_youtube) and not apunte.titulo_video:
+            datos = obtener_metadatos(apunte.url_youtube)
+            if datos:
+                apunte.titulo_video = datos["titulo"]
+                apunte.canal_video = datos["canal"]
+                apunte.save(update_fields=["titulo_video", "canal_video"])
+
+        analisis = analizar_video(apunte.titulo_video, apunte.descripcion)
+
+        apunte.palabras_clave = analisis["palabras_clave"]
+        apunte.resumen_ia = analisis["resumen"]
         apunte.save(update_fields=["palabras_clave", "resumen_ia"])
 
-        if not resumen:
+        if not analisis["resumen"]:
             messages.warning(
                 request,
                 "La descripción es muy corta para generar un resumen. "
                 "Agregá más detalle al apunte e intentá de nuevo.",
             )
+        elif apunte.titulo_video:
+            messages.success(
+                request, "Se generó el resumen del video y las palabras clave."
+            )
         else:
-            messages.success(request, "Se generó el resumen y las palabras clave.")
+            messages.success(
+                request,
+                "Se generó el resumen y las palabras clave. "
+                "Si querés que sea del video, agregale un link de YouTube.",
+            )
         return redirect(apunte.get_absolute_url())
+
+
+class ApuntePreviewView(DetailView):
+    """Sirve la imagen de la primera pagina del PDF. Publico a proposito.
+
+    Es la unica parte del archivo que ve un anonimo, y por eso devuelve bytes,
+    no la URL del PDF: asi el bloqueo del archivo completo no depende de que
+    /media/ este o no servido por el servidor web.
+    """
+
+    model = Apunte
+    http_method_names = ["get"]
+
+    def get(self, request, *args, **kwargs):
+        apunte = self.get_object()
+        contenido = preview_bytes(apunte)
+        if not contenido:
+            return HttpResponseNotFound("Este apunte todavia no tiene vista previa.")
+        respuesta = HttpResponse(contenido, content_type="image/png")
+        # El nombre del archivo evita que el navegador la Puedes recargar de mas.
+        respuesta["Content-Disposition"] = 'inline; filename="preview.png"'
+        return respuesta
+
+
+class ApunteArchivoView(LoginRequiredMixin, DetailView):
+    """Descarga el PDF completo. Requiere sesion: es el gating real del archivo.
+
+    Sirve con FileResponse y no con un link a /media/, para que el PDF no quede
+    accesible por URL directa y el bloqueo no dependa del servidor web.
+    """
+
+    model = Apunte
+    http_method_names = ["get"]
+
+    def get(self, request, *args, **kwargs):
+        apunte = self.get_object()
+        if not apunte.archivo:
+            raise Http404("Este apunte no tiene archivo adjunto.")
+        nombre = Path(apunte.archivo.name).name
+        return FileResponse(
+            apunte.archivo.open("rb"),
+            as_attachment=True,
+            filename=nombre,
+            content_type="application/pdf",
+        )
 
 
 class ApunteUpdateView(LoginRequiredMixin, EsAutorMixin, UpdateView):
@@ -333,9 +373,15 @@ class ApunteUpdateView(LoginRequiredMixin, EsAutorMixin, UpdateView):
     def form_valid(self, form):
         # Si el autor no subio un PDF nuevo, se conserva el que ya tenia:
         # el campo llega vacio y guardarlo asi dejaria el apunte sin archivo.
-        if not form.cleaned_data.get("archivo"):
+        archivo_nuevo = bool(form.cleaned_data.get("archivo"))
+        if not archivo_nuevo:
             form.instance.archivo = self.object.archivo
         response = super().form_valid(form)
+        if archivo_nuevo:
+            # La preview es de una pagina concreta: si cambia el PDF hay que
+            # volver a renderizar, si no el anonimo veria la anterior.
+            if generar_preview(self.object):
+                self.object.save(update_fields=["preview_pdf"])
         messages.success(self.request, "Tu apunte se actualizó correctamente.")
         return response
 

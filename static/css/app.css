@@ -216,6 +216,153 @@ h1, h2, h3, .h1, .h2, .h3, .h4, .h5, .h6 {
   display: inline-block;
 }
 
+/* Insignia de "PDF descargable". No lleva link: el boton real aparece en el
+   detalle y depende de la sesion. Solo informa que el archivo existe. */
+.au-badge-pdf {
+  background-color: rgba(var(--au-danger-rgb, 220, 53, 69), 0.10);
+  color: #b02a37;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  display: inline-block;
+  white-space: nowrap;
+}
+
+[data-bs-theme="dark"] .au-badge-pdf {
+  color: #ff8f9a;
+}
+
+/* Popup flotante de instalación. Va anclado con position:fixed para no
+   empujar el layout (insertado en el flujo del header se veía feo), y se
+   cierra solo: --au-toast-duracion la define el JS, que es el único lugar
+   donde está el tiempo en milisegundos. */
+.au-toast-instalar {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1090; /* encima del navbar y del footer, debajo de los modales */
+  width: min(24rem, calc(100vw - 2rem));
+  background-color: var(--au-surface);
+  color: var(--bs-body-color);
+  border: 1px solid var(--au-border);
+  border-left: 3px solid var(--au-brand);
+  border-radius: var(--au-radius);
+  box-shadow: var(--au-shadow-hover);
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(0.75rem);
+  pointer-events: none;
+  transition: opacity var(--au-transition), transform var(--au-transition);
+}
+
+.au-toast-instalar.abierta {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.au-toast-instalar .au-toast-cuerpo {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.85rem 0.95rem;
+}
+
+.au-toast-instalar .au-toast-icono {
+  color: var(--au-brand);
+  font-size: 1.15rem;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.au-toast-instalar .au-toast-texto {
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.au-toast-instalar .au-toast-titulo {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.2rem;
+}
+
+/* Botón de instalación dentro del popup: es la "opción de instalar" cuando el
+   navegador no tiene prompt nativo (o todavía no disparó el evento). */
+.au-toast-instalar .au-toast-accion {
+  margin-top: 0.6rem;
+}
+
+/* Barra de cuenta regresiva: el popup da señales de vida y avisa que se va
+   solo, en vez de desaparecer de golpe. */
+.au-toast-instalar .au-toast-barra {
+  height: 3px;
+  width: 100%;
+  background-color: var(--au-brand);
+  transform-origin: left center;
+  animation: au-toast-contar var(--au-toast-duracion, 8000ms) linear forwards;
+}
+
+@keyframes au-toast-contar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Con reduced-motion la barra no anima: el popup igual se cierra solo. */
+@media (prefers-reduced-motion: reduce) {
+  .au-toast-instalar {
+    transition: none;
+  }
+  .au-toast-instalar .au-toast-barra {
+    animation: none;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .au-toast-instalar {
+    right: 0.75rem;
+    left: 0.75rem;
+    width: auto;
+  }
+}
+
+/* El boton de instalar se distingue del resto con un borde punteado: es la
+   unica accion que no navega, arma la app en el dispositivo. */
+.app-navbar #btn-instalar {
+  border-style: dashed;
+}
+
+/* Vista previa de la 1.ª página del PDF. */
+.au-preview-img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--au-border);
+  border-radius: 0.5rem;
+  display: block;
+  box-shadow: var(--au-shadow);
+}
+
+/* "Titulos importantes" del resumen del video. */
+.au-titulos {
+  padding-left: 1.1rem;
+  margin-bottom: 0;
+}
+
+.au-titulos li {
+  margin-bottom: 0.25rem;
+}
+
+.au-video-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
 .au-avatar {
   width: 2.25rem;
   height: 2.25rem;

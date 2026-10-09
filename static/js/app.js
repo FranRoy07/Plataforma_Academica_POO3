@@ -46,10 +46,19 @@
     }
   }
 
-  // --- Instalar la app (PWA) ---------------------------------------------
-  // Solo Android/Chrome dispara beforeinstallprompt. En iOS no existe: se
-  // instala desde Safari > Compartir > Agregar a pantalla de inicio, asi que
-  // el boton se queda oculto ahi en lugar de prometer algo que no ocurre.
+// --- Instalar la app (PWA) ---------------------------------------------
+  // El boton se muestra SIEMPRE (es la senal de que esto es una PWA) y al
+  // apretarlo SIEMPRE se ofrece la instalacion. Como va, depende del navegador:
+  //   - Android/Chrome dispara beforeinstallprompt: se va al prompt nativo.
+  //   - El evento puede tardar en dispararse: si se aprieta apenas carga la
+  //     pagina se espera un instante antes de rendirse.
+  //   - iOS Safari nunca lo dispara: sale un popup flotante con el camino manual
+  //     (Compartir > Agregar a pantalla de inicio).
+  //   - Si el evento llega mientras el popup esta abierto, el popup cambia a
+  //     ofrecer el boton "Instalar".
+  var MS_POPUP = 8000; // auto-cierre del popup (lo lee el CSS para la barra)
+  var MS_ESPERA_EVENTO = 1200; // carrera: click antes de que llegue el evento
+
   function instalarApp() {
     var boton = document.getElementById("btn-instalar");
     if (!boton) return;
@@ -57,38 +66,177 @@
     var yaInstalada =
       window.matchMedia("(display-mode: standalone)").matches ||
       window.navigator.standalone === true;
-    if (yaInstalada) return;
+    if (yaInstalada) {
+      ocultar();
+      return;
+    }
 
-    var evento = null;
+    var evento = null; // beforeinstallprompt guardado, si ya llego
+    var popup = null; // elemento del popup, mientras esta abierto
+    var espera = null; // timer de la carrera por el evento
+    var cierre = null; // timer del auto-cierre del popup
+
+    function ocultar() {
+      boton.classList.add("d-none");
+    }
+
+    function cancelarEspera() {
+      if (!espera) return;
+      window.clearTimeout(espera);
+      espera = null;
+      boton.disabled = false;
+    }
 
     window.addEventListener("beforeinstallprompt", function (e) {
       // Sin preventDefault el navegador muestra su propio minibanner y
       // este boton nunca se dispara.
       e.preventDefault();
       evento = e;
-      boton.classList.remove("d-none");
+
+      // Si estabamos esperando el evento, ya llego: no hay que seguir esperando.
+      if (espera) {
+        cancelarEspera();
+        promptNativo();
+      } else if (popup) {
+        // El popup ya estaba abierto: ahora puede ofrecer la instalacion real.
+        pintarPopup();
+      }
     });
 
-    function ocultar() {
-      boton.classList.add("d-none");
+    function promptNativo() {
+      if (!evento) return;
+
+      var pendiente = evento;
+      // El evento es de un solo uso: despues de prompt() el navegador lo
+      // descarta, asi que no se puede reusar para un segundo intento.
+      evento = null;
+
+      cancelarEspera();
+      cerrarPopup();
+
+      pendiente.prompt();
+      pendiente.userChoice
+        .then(function (eleccion) {
+          // Solo si la acepto se oculta el boton; si cancela queda a mano.
+          if (eleccion && eleccion.outcome === "accepted") ocultar();
+        })
+        .catch(function () {});
+    }
+
+    function esIOS() {
+      var agente = window.navigator.userAgent || "";
+      return (
+        /iPad|iPhone|iPod/.test(agente) ||
+        // iPadOS 13+ se identifica como Mac: se distingue por el touch.
+        (window.navigator.platform === "MacIntel" &&
+          window.navigator.maxTouchPoints > 1)
+      );
+    }
+
+    function cuerpoPopup() {
+      var pasos = esIOS()
+        ? "Tocá <strong>Compartir</strong> y después " +
+          "<strong>Agregar a pantalla de inicio</strong>."
+        : "Elegí <strong>Instalar aplicación</strong> en el menú del navegador.";
+
+      // Con evento disponible el popup ofrece la instalacion de verdad; si no,
+      // el unico camino posible es el manual.
+      var texto = evento
+        ? "Se puede instalar en este dispositivo."
+        : pasos;
+
+      return (
+        '<i class="bi bi-phone-fill au-toast-icono" aria-hidden="true"></i>' +
+        '<div class="au-toast-texto">' +
+        '<span class="au-toast-titulo">Instalar Apuntes U</span>' +
+        texto +
+        (evento
+          ? '<button type="button" class="btn btn-sm btn-primary au-toast-accion" ' +
+            'data-accion="instalar">Instalar ahora</button>'
+          : "") +
+        "</div>" +
+        '<button type="button" class="btn-close ms-auto" data-accion="cerrar" ' +
+        'aria-label="Cerrar aviso"></button>'
+      );
+    }
+
+    function pintarPopup() {
+      if (!popup) return;
+      popup.querySelector(".au-toast-cuerpo").innerHTML = cuerpoPopup();
+    }
+
+    function cerrarPopup() {
+      if (cierre) {
+        window.clearTimeout(cierre);
+        cierre = null;
+      }
+      if (!popup) return;
+
+      var elemento = popup;
+      popup = null;
+      elemento.classList.remove("abierta");
+
+      // Se espera la transicion de salida antes de sacarlo del DOM.
+      window.setTimeout(function () {
+        if (elemento.parentNode) elemento.parentNode.removeChild(elemento);
+      }, 220);
+    }
+
+    function mostrarPopup() {
+      if (popup) return;
+
+      popup = document.createElement("div");
+      popup.className = "au-toast-instalar";
+      popup.setAttribute("role", "status");
+      popup.setAttribute("aria-live", "polite");
+      popup.style.setProperty("--au-toast-duracion", MS_POPUP + "ms");
+      popup.innerHTML =
+        '<div class="au-toast-cuerpo">' + cuerpoPopup() + "</div>" +
+        '<div class="au-toast-barra" aria-hidden="true"></div>';
+
+      document.body.appendChild(popup);
+
+      // Un frame despues para que la transicion de entrada se dispare: si se
+      // agrega .abierta en el mismo tick, el navegador no la anima.
+      window.requestAnimationFrame(function () {
+        if (popup) popup.classList.add("abierta");
+      });
+
+      cierre = window.setTimeout(cerrarPopup, MS_POPUP);
+
+      // Delegacion: el cuerpo se repinta cuando llega el evento, asi que los
+      // botones se atienden en el contenedor y no en cada elemento.
+      popup.addEventListener("click", function (e) {
+        var destino = e.target.closest("[data-accion]");
+        if (!destino) return;
+        if (destino.dataset.accion === "instalar") promptNativo();
+        else cerrarPopup();
+      });
     }
 
     boton.addEventListener("click", function () {
-      if (!evento) return;
+      if (evento) {
+        promptNativo();
+        return;
+      }
+      if (espera) return; // ya se esta esperando el evento
 
-      evento.prompt();
-      evento.userChoice
-        .then(function (eleccion) {
-          // Si eligio "cancelar" dejamos el boton a mano para reintentar.
-          if (eleccion && eleccion.outcome === "accepted") ocultar();
-        })
-        .catch(function () {})
-        .then(function () {
-          evento = null;
-        });
+      // El evento puedeTodavia no haber llegado: se le da una chance antes de
+      // caer en el popup con los pasos manuales.
+      boton.disabled = true;
+      espera = window.setTimeout(function () {
+        espera = null;
+        boton.disabled = false;
+        if (evento) promptNativo();
+        else mostrarPopup();
+      }, MS_ESPERA_EVENTO);
     });
 
-    window.addEventListener("appinstalled", ocultar);
+    window.addEventListener("appinstalled", function () {
+      cancelarEspera();
+      cerrarPopup();
+      ocultar();
+    });
 
     // Atajo de teclado recomendado por Lighthouse: Ctrl+Shift+A.
     boton.addEventListener("keydown", function (e) {

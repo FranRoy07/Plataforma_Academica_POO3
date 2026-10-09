@@ -56,10 +56,14 @@
 
           <div class="d-flex align-items-center gap-2">
             {# Ojo: un comentario de Django no puede ocupar dos lineas ni anidar llaves. #}
-            <button id="btn-instalar" class="btn btn-sm au-nav-btn d-none" type="button" aria-label="Instalar la app">
-              <i class="bi bi-download" aria-hidden="true"></i>
+            {# Aviso de PWA: visible siempre para distinguir que la app es instalable. #}
+            <button id="btn-instalar" class="btn btn-sm au-nav-btn" type="button" aria-label="Instalar la app en este dispositivo" aria-describedby="ayuda-instalar">
+              <i class="bi bi-phone" aria-hidden="true"></i>
               <span class="d-none d-sm-inline">Instalar app</span>
             </button>
+            <span id="ayuda-instalar" class="visually-hidden">
+              Instala Apuntes U como aplicación en tu teléfono o computadora.
+            </span>
 
             <button class="btn btn-sm au-nav-btn theme-toggle" type="button" data-bs-theme-value="dark" aria-label="Cambiar entre tema claro y oscuro" title="Cambiar tema">
               <i class="bi bi-moon-stars-fill icon-moon" aria-hidden="true"></i>

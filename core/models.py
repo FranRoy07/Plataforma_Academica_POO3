@@ -18,9 +18,21 @@ class UsuarioCustom(AbstractUser):
 
 
 class Materia(models.Model):
+    ANIOS = [
+        (1, "1.º año"),
+        (2, "2.º año"),
+        (3, "3.º año"),
+        (4, "4.º año"),
+        (5, "5.º año"),
+    ]
+
     nombre = models.CharField(max_length=150)
     codigo = models.CharField(max_length=20, unique=True)
     carrera = models.CharField(max_length=100)
+    anio = models.PositiveSmallIntegerField(choices=ANIOS, default=1)
+
+    class Meta:
+        ordering = ["anio", "nombre"]
 
     def __str__(self):
         return f"{self.codigo} - {self.nombre}"
@@ -47,15 +59,31 @@ class Apunte(models.Model):
         validators=[validar_url_youtube],
         help_text="Opcional. Se admiten links de youtube.com/watch?v=... o de youtu.be.",
     )
+    titulo_video = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Título del video de YouTube, obtenido por oEmbed.",
+    )
+    canal_video = models.CharField(
+        max_length=150,
+        blank=True,
+        help_text="Canal del video de YouTube, obtenido por oEmbed.",
+    )
+    preview_pdf = models.ImageField(
+        upload_to="previews/",
+        blank=True,
+        null=True,
+        help_text="Imagen de la primera página del PDF, para la vista previa.",
+    )
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     resumen_ia = models.TextField(
         blank=True,
-        help_text="Mini resumen generado a partir de la descripción.",
+        help_text="Resumen generado a partir del título del video y la descripción.",
     )
     palabras_clave = models.CharField(
         max_length=300,
         blank=True,
-        help_text="Palabras clave separadas por coma, según la descripción.",
+        help_text="Palabras clave separadas por coma.",
     )
     usuario = models.ForeignKey(
         UsuarioCustom, on_delete=models.CASCADE, related_name="apuntes_publicados"
