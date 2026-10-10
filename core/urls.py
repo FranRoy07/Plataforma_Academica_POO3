@@ -23,11 +23,7 @@ urlpatterns = [
     path("perfil/", views.PerfilView.as_view(), name="perfil"),
     path("perfil/editar/", views.PerfilEditView.as_view(), name="perfil_editar"),
     path("apuntes/nuevo/", views.ApunteCreateView.as_view(), name="apunte_nuevo"),
-    path(
-        "apuntes/<int:pk>/resumen/",
-        views.ApunteResumenView.as_view(),
-        name="apunte_resumen",
-    ),
+    path("mis-apuntes/", views.MisApuntesListView.as_view(), name="mis_apuntes"),
     path(
         "apuntes/<int:pk>/editar/",
         views.ApunteUpdateView.as_view(),

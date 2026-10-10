@@ -56,7 +56,7 @@ class ApunteAdmin(admin.ModelAdmin):
     search_fields = ("titulo", "descripcion", "usuario__username", "materia__nombre")
     autocomplete_fields = ("materia", "profesor")
     date_hierarchy = "fecha_creacion"
-    readonly_fields = ("fecha_creacion", "resumen_ia", "palabras_clave", "titulo_video", "canal_video")
+    readonly_fields = ("fecha_creacion",)
     list_select_related = ("materia", "usuario", "profesor")
 
     @admin.display(boolean=True, description="PDF")

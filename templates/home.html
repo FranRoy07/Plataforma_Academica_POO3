@@ -101,27 +101,29 @@
           </div>
         </article>
       </div>
-    {% empty %}
+{% empty %}
       <div class="col-12">
         <div class="card">
           <div class="card-body text-center py-5">
             <i class="bi bi-search fs-1 text-secondary" aria-hidden="true"></i>
-            <h2 class="h5 mt-3">
-              {% if busqueda %}No encontramos apuntes{% else %}Todavia no hay apuntes publicados{% endif %}
-            </h2>
-            <p class="text-secondary mb-4">
-              {% if busqueda %}
-                Proba con otro titulo o con el nombre de la materia.
+            {% if not busqueda and not materia_seleccionada and not profesor_seleccionado and not con_video %}
+              <h2 class="h5 mt-3">Todavía no hay apuntes publicados</h2>
+              <p class="text-secondary mb-4">
+                Sé la primera persona en compartir material de estudio.
+              </p>
+              {% if user.is_authenticated %}
+                <a class="btn btn-primary" href="{% url 'apunte_nuevo' %}">Subir el primero</a>
               {% else %}
-                SÃ© la primera persona en compartir material de estudio.
+                <a class="btn btn-primary" href="{% url 'registro' %}">Crear cuenta</a>
               {% endif %}
-            </p>
-            {% if busqueda %}
-              <a class="btn btn-outline-primary" href="{% url 'home' %}">Ver todos los apuntes</a>
-            {% elif user.is_authenticated %}
-              <a class="btn btn-primary" href="{% url 'apunte_nuevo' %}">Subir el primero</a>
             {% else %}
-              <a class="btn btn-primary" href="{% url 'registro' %}">Crear cuenta</a>
+              <h2 class="h5 mt-3">No hay ningún apunte relacionado con los filtros aplicados</h2>
+              <p class="text-secondary mb-4">
+                Proba con otro título o limpiá los filtros.
+              </p>
+              <a class="btn btn-outline-secondary" href="{% url 'home' %}">
+                <i class="bi bi-x-circle" aria-hidden="true"></i> Limpiar filtros
+              </a>
             {% endif %}
           </div>
         </div>

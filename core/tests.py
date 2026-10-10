@@ -17,9 +17,7 @@ from django.urls import reverse
 
 from .forms import ApunteForm
 from .models import Apunte, CalificacionComentario, Materia, Profesor, UsuarioCustom
-from .resumenes import analizar_video, titulos_importantes
 from .validators import TAMANIO_MAXIMO_PDF
-from .youtube import obtener_metadatos
 
 PDF = b"%PDF-1.4 contenido de prueba"
 
@@ -179,7 +177,7 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         response = self.client.get(reverse("home"), {"q": "inexistente"})
 
         self.assertEqual(len(response.context["apuntes"]), 0)
-        self.assertContains(response, "No encontramos apuntes")
+        self.assertContains(response, "No hay ningún apunte relacionado con los filtros aplicados")
 
     def test_home_paginates_results(self):
         # La vista pagina de a 12; con 13 apuntes hay una segunda pagina.
@@ -540,6 +538,105 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         response = self.client.post(reverse("logout"))
         self.assertRedirects(response, reverse("home"))
         self.assertNotIn("_auth_user_id", self.client.session)
+
+    # --- Tests para eliminación de resumen y nueva funcionalidad "Mis Apuntes" ---
+
+    def test_detail_no_tiene_seccion_resumen(self):
+        response = self.client.get(reverse("apunte_detail", kwargs={"pk": self.apunte.pk}))
+        self.assertNotContains(response, "Resumen automático")
+        self.assertNotContains(response, "Generar resumen")
+        self.assertNotContains(response, "Regenerar")
+
+    def test_mis_apuntes_lista_solo_del_usuario(self):
+        user_b = UsuarioCustom.objects.create_user(username="otro", password="Clave-segura-123")
+        Apunte.objects.create(titulo="Apunte de B", descripcion="Desc", archivo=archivo_pdf("b.pdf"), usuario=user_b, materia=self.materia)
+        Apunte.objects.create(titulo="Otro de B", descripcion="Desc", archivo=archivo_pdf("b2.pdf"), usuario=user_b, materia=self.materia)
+
+        self.client.force_login(self.user)
+        response_a = self.client.get(reverse("mis_apuntes"))
+        self.assertEqual(len(response_a.context["apuntes"]), 1)
+
+        self.client.force_login(user_b)
+        response_b = self.client.get(reverse("mis_apuntes"))
+        self.assertEqual(len(response_b.context["apuntes"]), 2)
+
+    def test_mis_apuntes_filtros_funcionan(self):
+        # Crear materia distinta a la de setUp para evitar colisión
+        materia_fisica = Materia.objects.create(nombre="Física", codigo="FIS", carrera="Licenciatura en Informática", anio=1)
+        Apunte.objects.create(titulo="Fisica I", descripcion="Desc", archivo=archivo_pdf("f.pdf"), usuario=self.user, materia=materia_fisica)
+        materia2 = Materia.objects.create(nombre="Química", codigo="QUIM", carrera="Licenciatura en Informática", anio=1)
+        Apunte.objects.create(titulo="Química Orgánica", descripcion="Desc", archivo=archivo_pdf("q.pdf"), usuario=self.user, materia=materia2)
+
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("mis_apuntes"), {"materia": materia_fisica.pk})
+        self.assertEqual(len(response.context["apuntes"]), 1)
+        self.assertEqual(response.context["apuntes"][0].titulo, "Fisica I")
+
+        response = self.client.get(reverse("mis_apuntes"), {"q": "Química"})
+        self.assertEqual(len(response.context["apuntes"]), 1)
+        self.assertEqual(response.context["apuntes"][0].titulo, "Química Orgánica")
+
+    def test_mis_apuntes_empty_state_sin_apuntes(self):
+        user_sin_apuntes = UsuarioCustom.objects.create_user(username="nuevo", password="Clave-segura-123")
+        self.client.force_login(user_sin_apuntes)
+        response = self.client.get(reverse("mis_apuntes"))
+        self.assertContains(response, "Todavía no subiste ningún apunte")
+        self.assertContains(response, "Subir mi primer apunte")
+
+    def test_mis_apuntes_empty_state_con_filtros(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("mis_apuntes"), {"q": "inexistente"})
+        self.assertContains(response, "No hay ningún apunte relacionado con los filtros aplicados")
+        self.assertContains(response, "Limpiar filtros")
+
+    def test_usuario_a_no_puede_editar_apunte_de_b(self):
+        user_b = UsuarioCustom.objects.create_user(username="otro", password="Clave-segura-123")
+        apunte_b = Apunte.objects.create(titulo="Apunte de B", descripcion="Desc", archivo=archivo_pdf("b.pdf"), usuario=user_b, materia=self.materia)
+
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("apunte_editar", kwargs={"pk": apunte_b.pk}), {"titulo": "Hack"})
+        self.assertEqual(response.status_code, 403)
+
+    def test_usuario_a_no_puede_borrar_apunte_de_b(self):
+        user_b = UsuarioCustom.objects.create_user(username="otro", password="Clave-segura-123")
+        apunte_b = Apunte.objects.create(titulo="Apunte de B", descripcion="Desc", archivo=archivo_pdf("b.pdf"), usuario=user_b, materia=self.materia)
+
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("apunte_borrar", kwargs={"pk": apunte_b.pk}))
+        self.assertEqual(response.status_code, 403)
+
+    def test_staff_puede_editar_apunte_ajeno(self):
+        user_b = UsuarioCustom.objects.create_user(username="otro", password="Clave-segura-123")
+        apunte_b = Apunte.objects.create(titulo="Apunte de B", descripcion="Desc", archivo=archivo_pdf("b.pdf"), usuario=user_b, materia=self.materia)
+        admin = UsuarioCustom.objects.create_superuser(username="admin", email="a@b.com", password="Clave-segura-123")
+
+        self.client.force_login(admin)
+        response = self.client.post(reverse("apunte_editar", kwargs={"pk": apunte_b.pk}), {
+            "titulo": "Editado por admin",
+            "descripcion": "Desc",
+            "archivo": archivo_pdf("admin.pdf"),
+            "materia": self.materia.pk,
+        })
+        self.assertIn(response.status_code, (200, 302))
+
+    def test_autor_puede_editar_y_borrar_propio(self):
+        self.client.force_login(self.user)
+
+        # Editar
+        response = self.client.post(reverse("apunte_editar", kwargs={"pk": self.apunte.pk}), {
+            "titulo": "Título editado",
+            "descripcion": "Descripción editada",
+            "archivo": archivo_pdf("editado.pdf"),
+            "materia": self.materia.pk,
+        })
+        self.assertRedirects(response, reverse("mis_apuntes"))
+        self.apunte.refresh_from_db()
+        self.assertEqual(self.apunte.titulo, "Título editado")
+
+        # Borrar
+        response = self.client.post(reverse("apunte_borrar", kwargs={"pk": self.apunte.pk}))
+        self.assertRedirects(response, reverse("mis_apuntes"))
+        self.assertFalse(Apunte.objects.filter(pk=self.apunte.pk).exists())
 
 
 class CargarDatosInicialesTests(TestCase):

@@ -98,16 +98,6 @@ class Apunte(models.Model):
         validators=[validar_url_youtube],
         help_text="Opcional. Se admiten links de youtube.com/watch?v=... o de youtu.be.",
     )
-    titulo_video = models.CharField(
-        max_length=200,
-        blank=True,
-        help_text="Título del video de YouTube, obtenido por oEmbed.",
-    )
-    canal_video = models.CharField(
-        max_length=150,
-        blank=True,
-        help_text="Canal del video de YouTube, obtenido por oEmbed.",
-    )
     preview_pdf = models.ImageField(
         upload_to="previews/",
         blank=True,
@@ -115,15 +105,6 @@ class Apunte(models.Model):
         help_text="Imagen de la primera página del PDF, para la vista previa.",
     )
     fecha_creacion = models.DateTimeField(auto_now_add=True)
-    resumen_ia = models.TextField(
-        blank=True,
-        help_text="Resumen generado a partir del título del video y la descripción.",
-    )
-    palabras_clave = models.CharField(
-        max_length=300,
-        blank=True,
-        help_text="Palabras clave separadas por coma.",
-    )
     usuario = models.ForeignKey(
         UsuarioCustom, on_delete=models.CASCADE, related_name="apuntes_publicados"
     )

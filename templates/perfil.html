@@ -17,6 +17,9 @@
               <span class="au-badge-materia">{{ user.carrera }}</span>
             {% endif %}
             <span class="au-badge-materia">{{ user.apuntes_publicados.count }} apunte{{ user.apuntes_publicados.count|pluralize:"s" }}</span>
+            <a class="btn btn-primary btn-sm ms-2" href="{% url 'mis_apuntes' %}" aria-label="Ver y gestionar mis apuntes">
+              <i class="bi bi-folder" aria-hidden="true"></i> Ver y Gestionar Mis Apuntes
+            </a>
           </div>
 
           {% if user.biografia %}
