@@ -5,7 +5,13 @@ from django.contrib.auth import login
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied
 from django.db.models import Avg, Count, OuterRef, Q
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotFound
+from django.http import (
+    FileResponse,
+    Http404,
+    HttpResponse,
+    HttpResponseNotFound,
+    JsonResponse,
+)
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.views.generic import (
@@ -18,6 +24,7 @@ from django.views.generic import (
     View,
 )
 
+from .busqueda_academica import buscar as buscar_academico
 from .forms import (
     ApunteEditForm,
     ApunteForm,
@@ -27,9 +34,7 @@ from .forms import (
 )
 from .models import Apunte, CalificacionComentario, Materia, Profesor
 from .previews import generar_preview, preview_bytes
-from .resumenes import analizar_video, titulos_importantes
 from .validators import es_url_youtube
-from .youtube import obtener_metadatos
 
 PUNTOS_POR_PAGINA = 12
 
@@ -92,9 +97,9 @@ class FiltrosApuntesMixin:
         if profesor.isdigit():
             queryset = queryset.filter(profesor_id=int(profesor))
 
-        anio = params.get("anio", "").strip()
-        if anio.isdigit() and int(anio) in dict(Materia.ANIOS):
-            queryset = queryset.filter(materia__anio=int(anio))
+        materia = params.get("materia", "").strip()
+        if materia.isdigit() and Materia.objects.filter(pk=materia).exists():
+            queryset = queryset.filter(materia_id=int(materia))
 
         if params.get("con_video") == "1":
             queryset = queryset.exclude(url_youtube__isnull=True).exclude(url_youtube="")
@@ -114,15 +119,26 @@ class FiltrosApuntesMixin:
             "orden": self.orden_activo(),
             "profesor_seleccionado": self.request.GET.get("profesor", ""),
             "con_video": self.request.GET.get("con_video") == "1",
-            "anio_seleccionado": self.anio_activo(),
-            "anios": Materia.ANIOS,
+            "materia_seleccionada": self.request.GET.get("materia", ""),
+            "materias_por_anio": self._materias_por_anio(),
             "profesores": Profesor.objects.all(),
         }
 
-    def anio_activo(self):
-        """Normaliza el parametro de anio: lo que no es un año valido se descarta."""
-        anio = self.request.GET.get("anio", "").strip()
-        return int(anio) if anio.isdigit() and int(anio) in dict(Materia.ANIOS) else None
+    def _materias_por_anio(self):
+        """Agrupa las materias por año para el select de "Años y Materias".
+
+        El encabezado del grupo es el año; debajo van todas las materias de ese
+        año, mezcladas entre las tres carreras (con su sigla si son solo de
+        una tecnicatura, ver Materia.nombre_para_filtro).
+        """
+        etiqueta_anio = dict(Materia.ANIOS)
+        grupos = {}
+        for materia in Materia.objects.all().order_by("anio", "nombre"):
+            grupos.setdefault(materia.anio, []).append(materia)
+        return [
+            (anio, etiqueta_anio.get(anio, str(anio)), materias)
+            for anio, materias in sorted(grupos.items())
+        ]
 
 
 class ApunteListView(FiltrosApuntesMixin, ListView):
@@ -139,6 +155,41 @@ class ApunteListView(FiltrosApuntesMixin, ListView):
         return context
 
 
+class MisApuntesListView(LoginRequiredMixin, FiltrosApuntesMixin, ListView):
+    """Listado de apuntes del usuario autenticado con filtros completos."""
+
+    model = Apunte
+    template_name = "mis_apuntes.html"
+    context_object_name = "apuntes"
+    paginate_by = PUNTOS_POR_PAGINA
+
+    def get_queryset(self):
+        return super().get_queryset().filter(usuario=self.request.user)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(self.get_contexto_filtros())
+        context["es_mis_apuntes"] = True
+        context["tiene_apuntes"] = Apunte.objects.filter(usuario=self.request.user).exists()
+        return context
+
+
+class BuscarAcademicoView(View):
+    """Busqueda bibliografica externa (OpenAlex y CORE) en JSON. Publica.
+
+    No toca la base local: delega en core.busqueda_academica y devuelve los
+    resultados normalizados. Todo fallo externo es blando (ver ese modulo).
+    """
+
+    http_method_names = ["get"]
+
+    def get(self, request, *args, **kwargs):
+        termino = request.GET.get("q", "").strip()
+        if not termino:
+            return JsonResponse({"resultados": []})
+        return JsonResponse({"resultados": buscar_academico(termino)})
+
+
 class EsAutorMixin(UserPassesTestMixin):
     """Permite operar solo sobre los apuntes del usuario en sesion."""
 
@@ -149,7 +200,8 @@ class EsAutorMixin(UserPassesTestMixin):
         return self.test_es_autor
 
     def test_es_autor(self):
-        return self.get_object().usuario_id == self.request.user.id
+        obj = self.get_object()
+        return obj.usuario_id == self.request.user.id or self.request.user.is_staff
 
     def handle_no_permission(self):
         # Si el usuario esta autenticado y no es el autor, es un 403 de verdad:
@@ -188,32 +240,11 @@ class ApunteCreateView(LoginRequiredMixin, CreateView):
     def form_valid(self, form):
         form.instance.usuario = self.request.user
         response = super().form_valid(form)
-        # La preview y los metadatos del video se generan despues de guardar:
-        # generar_preview necesita el archivo en disco y el pk ya asignado.
-        self._completar_metadatos(self.object)
+        # Generar preview del PDF después de guardar (necesita pk y archivo en disco).
+        if generar_preview(self.object):
+            self.object.save(update_fields=["preview_pdf"])
         messages.success(self.request, "Tu apunte se publico correctamente.")
         return response
-
-    def _completar_metadatos(self, apunte):
-        """Genera la preview del PDF y trae titulo/canal del video.
-
-        Todo el rodeo es blando: si falla, el apunte se publico igual y el autor
-        puede reintentar con `manage.py generar_previews`.
-        """
-        cambios = []
-
-        if generar_preview(apunte):
-            cambios.append("preview_pdf")
-
-        if es_url_youtube(apunte.url_youtube):
-            datos = obtener_metadatos(apunte.url_youtube)
-            if datos:
-                apunte.titulo_video = datos["titulo"]
-                apunte.canal_video = datos["canal"]
-                cambios += ["titulo_video", "canal_video"]
-
-        if cambios:
-            apunte.save(update_fields=cambios)
 
 
 class ApunteDetailView(DetailView):
@@ -237,16 +268,6 @@ class ApunteDetailView(DetailView):
         # El template del formulario de calificacion lo usa para el titulo y el
         # boton de cancelar, asi no depende de view.kwargs.
         context["apunte"] = apunte
-        # El split se hace en la vista: en el template no se pueden pasar
-        # argumentos con comillas a un filtro.
-        context["palabras_clave_lista"] = [
-            clave.strip()
-            for clave in (apunte.palabras_clave or "").split(",")
-            if clave.strip()
-        ]
-        # Los titulos del video se recalculan del titulo guardado por oEmbed, en
-        # vez de releerlos del resumen: asi el autor ve lo mismo que el anonimo.
-        context["titulos_importantes_lista"] = titulos_importantes(apunte.titulo_video)
         context["promedio"] = (
             round(sum(c.puntuacion for c in calificaciones) / len(calificaciones), 1)
             if calificaciones
@@ -266,56 +287,6 @@ class ApunteDetailView(DetailView):
 
 class PerfilView(LoginRequiredMixin, TemplateView):
     template_name = "perfil.html"
-
-
-class ApunteResumenView(LoginRequiredMixin, EsAutorMixin, View):
-    """Genera palabras clave, titulos importantes y resumen, sin IA externa.
-
-    El resumen es del VIDEO: combina el titulo que trae oEmbed con la
-    descripcion del autor (ver core.youtube y core.resumenes). Si el apunte no
-    tiene video, analiza solo la descripcion.
-    """
-
-    http_method_names = ["post"]
-
-    def get_object(self):
-        return get_object_or_404(Apunte, pk=self.kwargs["pk"])
-
-    def post(self, request, pk):
-        apunte = self.get_object()
-
-        # Si el apunte tiene video y nunca se trajo su titulo, se pide ahora:
-        # el autor puede haber pegado el link antes de que existiera oEmbed.
-        if es_url_youtube(apunte.url_youtube) and not apunte.titulo_video:
-            datos = obtener_metadatos(apunte.url_youtube)
-            if datos:
-                apunte.titulo_video = datos["titulo"]
-                apunte.canal_video = datos["canal"]
-                apunte.save(update_fields=["titulo_video", "canal_video"])
-
-        analisis = analizar_video(apunte.titulo_video, apunte.descripcion)
-
-        apunte.palabras_clave = analisis["palabras_clave"]
-        apunte.resumen_ia = analisis["resumen"]
-        apunte.save(update_fields=["palabras_clave", "resumen_ia"])
-
-        if not analisis["resumen"]:
-            messages.warning(
-                request,
-                "La descripción es muy corta para generar un resumen. "
-                "Agregá más detalle al apunte e intentá de nuevo.",
-            )
-        elif apunte.titulo_video:
-            messages.success(
-                request, "Se generó el resumen del video y las palabras clave."
-            )
-        else:
-            messages.success(
-                request,
-                "Se generó el resumen y las palabras clave. "
-                "Si querés que sea del video, agregale un link de YouTube.",
-            )
-        return redirect(apunte.get_absolute_url())
 
 
 class ApuntePreviewView(DetailView):
@@ -385,13 +356,16 @@ class ApunteUpdateView(LoginRequiredMixin, EsAutorMixin, UpdateView):
         messages.success(self.request, "Tu apunte se actualizó correctamente.")
         return response
 
+    def get_success_url(self):
+        return reverse("mis_apuntes")
+
 
 class ApunteDeleteView(LoginRequiredMixin, EsAutorMixin, DeleteView):
     """Elimina un apunte propio, previa confirmacion."""
 
     model = Apunte
     template_name = "apunte_confirm_delete.html"
-    success_url = reverse_lazy("home")
+    success_url = reverse_lazy("mis_apuntes")
 
     def form_valid(self, form):
         response = super().form_valid(form)

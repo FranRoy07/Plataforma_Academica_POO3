@@ -214,6 +214,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 
 - `Profesor` se usa como select opcional en `ApunteForm` y como filtro del listado, pero no hay UI para crear ni editar profesores: solo se cargan desde el admin o con `cargar_datos_iniciales --con-profesores`.
 - `resumen_funcionalidades.pdf` está desactualizado.
+- **`CORE_API_KEY` no configurada**: `core/busqueda_academica.py` usa OpenAlex como fuente principal y, sin key, la segunda búsqueda cae a OpenAlex con `filter=has_fulltext:true` + un `logger.warning` único. Al obtener la key en https://core.ac.uk/services/api, exportar `CORE_API_KEY` en el entorno y el código la usará automáticamente.
 
 ## Trampas de las features agregadas (leelas antes de tocar esto)
 

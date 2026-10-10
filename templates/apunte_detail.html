@@ -26,7 +26,7 @@
           <h1 class="au-hero-title mb-3">{{ apunte.titulo }}</h1>
 
           <div class="d-flex align-items-center gap-2 mb-4 pb-4 border-bottom">
-            <span class="au-avatar" aria-hidden="true">{{ apunte.usuario.username|first|upper }}</span>
+            <img class="au-avatar au-avatar-img" src="{{ apunte.usuario.get_avatar_url }}" alt="" loading="lazy" aria-hidden="true">
             <div class="small lh-sm">
               <div class="fw-semibold">{{ apunte.usuario.get_full_name|default:apunte.usuario.username }}</div>
               <div class="text-secondary">Publicado el {{ apunte.fecha_creacion|date:"d/m/Y" }}</div>
@@ -137,72 +137,6 @@
         </div>
       </div>
 
-      {# El resumen es publico: lo ve cualquiera. Generarlo sigue siendo del autor. #}
-      {% if apunte.resumen_ia or apunte.titulo_video or es_autor %}
-        <section class="card mt-4">
-          <div class="card-body p-4">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-              <h2 class="h5 mb-0">
-                <i class="bi bi-stars" aria-hidden="true"></i>
-                {% if apunte.titulo_video %}Resumen del video{% else %}Resumen automatico{% endif %}
-              </h2>
-              {% if es_autor %}
-                <form method="post" action="{% url 'apunte_resumen' apunte.pk %}">
-                  {% csrf_token %}
-                  <button class="btn btn-sm btn-outline-primary" type="submit">
-                    {% if apunte.resumen_ia %}
-                      <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Regenerar
-                    {% else %}
-                      <i class="bi bi-magic" aria-hidden="true"></i> Generar resumen
-                    {% endif %}
-                  </button>
-                </form>
-              {% endif %}
-            </div>
-
-            {% if apunte.titulo_video %}
-              <p class="au-video-meta small mb-3">
-                <i class="bi bi-youtube" aria-hidden="true"></i>
-                <span class="fw-semibold">{{ apunte.titulo_video }}</span>
-                {% if apunte.canal_video %}
-                  <span class="text-secondary">&middot; {{ apunte.canal_video }}</span>
-                {% endif %}
-              </p>
-            {% endif %}
-
-            {% if apunte.resumen_ia %}
-              {% if titulos_importantes_lista %}
-                <h3 class="h6 text-secondary text-uppercase small fw-semibold">Titulos importantes</h3>
-                <ul class="au-titulos mb-3">
-                  {% for titulo in titulos_importantes_lista %}
-                    <li>{{ titulo }}</li>
-                  {% endfor %}
-                </ul>
-              {% endif %}
-
-              {% if palabras_clave_lista %}
-                <h3 class="h6 text-secondary text-uppercase small fw-semibold">Palabras clave</h3>
-                <p class="mb-3">
-                  {% for clave in palabras_clave_lista %}
-                    <span class="badge text-bg-light border">{{ clave }}</span>
-                  {% endfor %}
-                </p>
-              {% endif %}
-
-              <p class="mb-0">{{ apunte.resumen_ia|linebreaks }}</p>
-            {% else %}
-              <p class="text-secondary mb-0">
-                {% if apunte.titulo_video %}
-                  Todavia no hay resumen de este video. {% if not es_autor %}El autor todavia no lo genero.{% endif %}
-                {% else %}
-                  A partir del titulo del video y la descripcion se extraen las palabras clave y un resumen breve.
-                {% endif %}
-              </p>
-            {% endif %}
-          </div>
-        </section>
-      {% endif %}
-
       <section id="comentarios" class="card mt-4">
         <div class="card-body p-4">
           <h2 class="h5 mb-3">
@@ -233,7 +167,7 @@
               {% for c in comentarios %}
                 <li class="au-comentario pb-3 mb-3">
                   <div class="d-flex align-items-center gap-2 mb-1">
-                    <span class="au-avatar au-avatar-sm" aria-hidden="true">{{ c.usuario.username|first|upper }}</span>
+                    <img class="au-avatar au-avatar-sm au-avatar-img" src="{{ c.usuario.get_avatar_url }}" alt="" loading="lazy" aria-hidden="true">
                     <div class="lh-sm">
                       <div class="fw-semibold small">{{ c.usuario.get_full_name|default:c.usuario.username }}</div>
                       <div class="text-secondary small">{{ c.fecha|date:"d/m/Y" }}</div>

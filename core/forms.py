@@ -71,6 +71,8 @@ class RegistroForm(BootstrapFormMixin, auth_forms.UserCreationForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["username"].widget.attrs["autocomplete"] = "username"
+        # La carrera sale de las 3 opciones de la UNO y es obligatoria.
+        self.fields["carrera"].required = True
 
 
 class ApunteForm(BootstrapFormMixin, forms.ModelForm):
@@ -101,7 +103,9 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
         # ya está en el encabezado del grupo.
         grupos = {}
         for materia in self.fields["materia"].queryset:
-            grupos.setdefault(materia.anio, []).append((materia.pk, materia.nombre))
+            grupos.setdefault(materia.anio, []).append(
+                (materia.pk, materia.nombre_para_filtro)
+            )
         etiqueta_anio = dict(Materia.ANIOS)
         self.fields["materia"].choices = [
             (etiqueta_anio.get(anio, str(anio)), opciones)
@@ -190,4 +194,5 @@ class PerfilForm(BootstrapFormMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["carrera"].required = False
+        # La carrera es obligatoria tambien al editar el perfil.
+        self.fields["carrera"].required = True

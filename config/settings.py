@@ -36,6 +36,10 @@ ALLOWED_HOSTS = _lista("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1],testse
 
 CSRF_TRUSTED_ORIGINS = _lista("DJANGO_CSRF_TRUSTED_ORIGINS")
 
+# API key de CORE (https://core.ac.uk/services/api). Sin key, la busqueda
+# academica usa OpenAlex con texto completo como segunda fuente.
+CORE_API_KEY = os.environ.get("CORE_API_KEY", "")
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",

@@ -377,6 +377,29 @@ h1, h2, h3, .h1, .h2, .h3, .h4, .h5, .h6 {
   flex: 0 0 auto;
 }
 
+/* Los avatares ahora son <img> (DiceBear o foto): la imagen llena el circulo. */
+.au-avatar-img {
+  object-fit: cover;
+}
+
+.au-avatar-sm {
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: 0.7rem;
+}
+
+.au-avatar-perfil {
+  object-fit: cover;
+}
+
+/* Avatar en miniatura del boton "Perfil" de la navbar. */
+.au-avatar-mini {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  object-fit: cover;
+}
+
 .app-footer {
   border-top: 1px solid var(--au-border);
   color: var(--au-muted);

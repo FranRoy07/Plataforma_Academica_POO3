@@ -298,3 +298,131 @@
   document.addEventListener("htmx:afterSettle", init);
 })();
 
+// --- Búsqueda académica externa (OpenAlex) ---------------------------------
+(function () {
+  "use strict";
+
+  var form = document.getElementById("form-busqueda-academica");
+  if (!form) return;
+
+  var input = document.getElementById("academico-q");
+  var cargando = document.getElementById("academico-cargando");
+  var resultados = document.getElementById("academico-resultados");
+  var peticionActual = null;
+
+  function limpiar() {
+    if (!resultados) return;
+    while (resultados.firstChild) {
+      resultados.removeChild(resultados.firstChild);
+    }
+  }
+
+  function mostrarCargando(activo) {
+    if (cargando) cargando.classList.toggle("d-none", !activo);
+  }
+
+  function texto(tag, clase, contenido) {
+    var el = document.createElement(tag);
+    if (clase) el.className = clase;
+    if (contenido != null) el.textContent = contenido;
+    return el;
+  }
+
+  function mensaje(tipo, txt) {
+    return texto("div", "alert alert-" + tipo + " mb-0", txt);
+  }
+
+  function tarjeta(r) {
+    var card = texto("div", "card mb-2");
+    var body = texto("div", "card-body py-3");
+
+    body.appendChild(texto("h3", "h6 mb-1", r.titulo || "Sin título"));
+
+    var metaPartes = [];
+    if (r.autores) metaPartes.push(r.autores);
+    if (r.anio) metaPartes.push(String(r.anio));
+    if (r.fuente) metaPartes.push(r.fuente);
+    if (metaPartes.length) {
+      body.appendChild(
+        texto("p", "text-secondary small mb-2", metaPartes.join(" · "))
+      );
+    }
+
+    var enlaces = [];
+    if (r.doi_url) enlaces.push({ url: r.doi_url, etiqueta: "Abrir artículo/DOI" });
+    if (r.pdf_url) enlaces.push({ url: r.pdf_url, etiqueta: "Descargar PDF" });
+    if (enlaces.length) {
+      var cont = texto("div", "d-flex flex-wrap gap-2");
+      for (var i = 0; i < enlaces.length; i++) {
+        var e = enlaces[i];
+        var a = document.createElement("a");
+        a.className = "btn btn-sm btn-outline-primary";
+        a.href = e.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = e.etiqueta;
+        cont.appendChild(a);
+      }
+      body.appendChild(cont);
+    }
+
+    card.appendChild(body);
+    return card;
+  }
+
+  function buscar(q) {
+    if (peticionActual) peticionActual.abort();
+    peticionActual = new AbortController();
+
+    mostrarCargando(true);
+    limpiar();
+
+    fetch(
+      "/api/buscar-academico/?q=" + encodeURIComponent(q),
+      { signal: peticionActual.signal }
+    )
+      .then(function (resp) {
+        return resp.json();
+      })
+      .then(function (datos) {
+        mostrarCargando(false);
+        var lista = (datos && datos.resultados) || [];
+        if (!lista.length) {
+          resultados.appendChild(
+            mensaje(
+              "secondary",
+              "No se encontraron resultados externos. Probá con otros términos."
+            )
+          );
+          return;
+        }
+        for (var i = 0; i < lista.length; i++) {
+          resultados.appendChild(tarjeta(lista[i]));
+        }
+      })
+      .catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        mostrarCargando(false);
+        if (resultados) {
+          resultados.appendChild(
+            mensaje(
+              "danger",
+              "No se pudo conectar con la búsqueda externa. Intentá de nuevo."
+            )
+          );
+        }
+      });
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!input) return;
+    var q = (input.value || "").trim();
+    if (!q) {
+      input.focus();
+      return;
+    }
+    buscar(q);
+  });
+})();
+
