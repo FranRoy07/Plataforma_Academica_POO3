@@ -52,7 +52,7 @@ class DatosDePruebaMixin:
             username="estudiante", password="Clave-segura-123"
         )
         self.materia = Materia.objects.create(
-            nombre="Programación", codigo="POO3", carrera="Informática"
+            nombre="Programación", codigo="POO3", carrera="Licenciatura en Informática"
         )
         self.apunte = Apunte.objects.create(
             titulo="Introducción a Django",
@@ -165,7 +165,7 @@ class PwaTests(SimpleTestCase):
             encoding="utf-8"
         )
 
-        self.assertIn('const CACHE_VERSION = "v3";', sw)
+        self.assertIn('const CACHE_VERSION = "v4";', sw)
 
 
 class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
@@ -209,7 +209,7 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
                 "first_name": "Nueva",
                 "last_name": "Persona",
                 "email": "nueva@example.com",
-                "carrera": "Informática",
+                "carrera": "Licenciatura en Informática",
                 "password1": "Una-clave-segura-123",
                 "password2": "Una-clave-segura-123",
             },
