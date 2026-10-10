@@ -5,7 +5,13 @@ from django.contrib.auth import login
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied
 from django.db.models import Avg, Count, OuterRef, Q
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotFound
+from django.http import (
+    FileResponse,
+    Http404,
+    HttpResponse,
+    HttpResponseNotFound,
+    JsonResponse,
+)
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.views.generic import (
@@ -18,6 +24,7 @@ from django.views.generic import (
     View,
 )
 
+from .busqueda_academica import buscar as buscar_academico
 from .forms import (
     ApunteEditForm,
     ApunteForm,
@@ -92,9 +99,9 @@ class FiltrosApuntesMixin:
         if profesor.isdigit():
             queryset = queryset.filter(profesor_id=int(profesor))
 
-        anio = params.get("anio", "").strip()
-        if anio.isdigit() and int(anio) in dict(Materia.ANIOS):
-            queryset = queryset.filter(materia__anio=int(anio))
+        materia = params.get("materia", "").strip()
+        if materia.isdigit() and Materia.objects.filter(pk=materia).exists():
+            queryset = queryset.filter(materia_id=int(materia))
 
         if params.get("con_video") == "1":
             queryset = queryset.exclude(url_youtube__isnull=True).exclude(url_youtube="")
@@ -114,15 +121,26 @@ class FiltrosApuntesMixin:
             "orden": self.orden_activo(),
             "profesor_seleccionado": self.request.GET.get("profesor", ""),
             "con_video": self.request.GET.get("con_video") == "1",
-            "anio_seleccionado": self.anio_activo(),
-            "anios": Materia.ANIOS,
+            "materia_seleccionada": self.request.GET.get("materia", ""),
+            "materias_por_anio": self._materias_por_anio(),
             "profesores": Profesor.objects.all(),
         }
 
-    def anio_activo(self):
-        """Normaliza el parametro de anio: lo que no es un año valido se descarta."""
-        anio = self.request.GET.get("anio", "").strip()
-        return int(anio) if anio.isdigit() and int(anio) in dict(Materia.ANIOS) else None
+    def _materias_por_anio(self):
+        """Agrupa las materias por año para el select de "Años y Materias".
+
+        El encabezado del grupo es el año; debajo van todas las materias de ese
+        año, mezcladas entre las tres carreras (con su sigla si son solo de
+        una tecnicatura, ver Materia.nombre_para_filtro).
+        """
+        etiqueta_anio = dict(Materia.ANIOS)
+        grupos = {}
+        for materia in Materia.objects.all().order_by("anio", "nombre"):
+            grupos.setdefault(materia.anio, []).append(materia)
+        return [
+            (anio, etiqueta_anio.get(anio, str(anio)), materias)
+            for anio, materias in sorted(grupos.items())
+        ]
 
 
 class ApunteListView(FiltrosApuntesMixin, ListView):
@@ -137,6 +155,22 @@ class ApunteListView(FiltrosApuntesMixin, ListView):
         context = super().get_context_data(**kwargs)
         context.update(self.get_contexto_filtros())
         return context
+
+
+class BuscarAcademicoView(View):
+    """Busqueda bibliografica externa (OpenAlex y CORE) en JSON. Publica.
+
+    No toca la base local: delega en core.busqueda_academica y devuelve los
+    resultados normalizados. Todo fallo externo es blando (ver ese modulo).
+    """
+
+    http_method_names = ["get"]
+
+    def get(self, request, *args, **kwargs):
+        termino = request.GET.get("q", "").strip()
+        if not termino:
+            return JsonResponse({"resultados": []})
+        return JsonResponse({"resultados": buscar_academico(termino)})
 
 
 class EsAutorMixin(UserPassesTestMixin):

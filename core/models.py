@@ -1,3 +1,5 @@
+import urllib.parse
+
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import FileExtensionValidator
 from django.db import models
@@ -5,9 +7,20 @@ from django.urls import reverse
 
 from .validators import validar_tamanio_pdf, validar_url_youtube
 
+CARRERA_LICENCIATURA = "Licenciatura en Informática"
+CARRERA_REDES = "Tecnicatura en Redes Informáticas"
+CARRERA_WEB = "Tecnicatura en Tecnologías Web"
+
 
 class UsuarioCustom(AbstractUser):
-    carrera = models.CharField(max_length=100, blank=True)
+    class Carreras(models.TextChoices):
+        LICENCIATURA = CARRERA_LICENCIATURA, "Licenciatura en Informática"
+        REDES = CARRERA_REDES, "Tecnicatura en Redes Informáticas"
+        WEB = CARRERA_WEB, "Tecnicatura en Tecnologías Web"
+
+    carrera = models.CharField(
+        max_length=100, blank=True, choices=Carreras.choices
+    )
     biografia = models.TextField(blank=True)
     foto_perfil = models.ImageField(
         upload_to="perfiles/", null=True, blank=True
@@ -15,6 +28,18 @@ class UsuarioCustom(AbstractUser):
 
     def __str__(self):
         return self.get_full_name() or self.username
+
+    @property
+    def get_avatar_url(self):
+        """Foto subida si existe; si no, un avatar ilustrado de DiceBear.
+
+        La URL de DiceBear se arma aca como texto: el navegador carga la imagen
+        del CDN, el servidor no toca la red.
+        """
+        if self.foto_perfil:
+            return self.foto_perfil.url
+        seed = urllib.parse.quote(self.username or "anonimo")
+        return f"https://api.dicebear.com/7.x/identicon/svg?seed={seed}"
 
 
 class Materia(models.Model):
@@ -36,6 +61,20 @@ class Materia(models.Model):
 
     def __str__(self):
         return f"{self.codigo} - {self.nombre}"
+
+    @property
+    def nombre_para_filtro(self):
+        """Nombre con una marca de carrera para los selects que mezclan planes.
+
+        El filtro agrupa por año y mezcla las tres carreras: las materias que
+        solo pertenecen a una tecnicatura llevan su sigla para no confundir
+        (ej. "Programación Web II" vs "Programación con Objetos II").
+        """
+        if self.carrera == CARRERA_REDES:
+            return f"{self.nombre} (Redes)"
+        if self.carrera == CARRERA_WEB:
+            return f"{self.nombre} (Web)"
+        return self.nombre
 
 
 class Profesor(models.Model):

@@ -47,22 +47,26 @@
           {% endfor %}
         </select>
       </div>
-      <div class="col-12 col-md-6 col-lg-2">
-        <label class="form-label small mb-1" for="anio">Año</label>
-        <select name="anio" id="anio" class="form-select">
-          <option value="">Todos</option>
-          {% for valor, etiqueta in anios %}
-            <option value="{{ valor }}"{% if anio_seleccionado == valor %} selected{% endif %}>{{ etiqueta }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-12 col-md-6 col-lg-3 d-flex align-items-center gap-2 mb-1">
+      <div class="col-12 col-md-6 col-lg-2 d-flex align-items-center gap-2 mb-1">
         <div class="form-check">
           <input class="form-check-input" type="checkbox" name="con_video" value="1" id="con_video"{% if con_video %} checked{% endif %}>
           <label class="form-check-label small" for="con_video">Con video</label>
         </div>
       </div>
-      <div class="col-12 col-lg-12 d-flex flex-wrap gap-2 justify-content-lg-end">
+      <div class="col-12">
+        <label class="form-label small mb-1" for="materia">Años y Materias</label>
+        <select name="materia" id="materia" class="form-select" size="{% if materias_por_anio %}8{% endif %}">
+          <option value="">Todas las materias</option>
+          {% for valor_anio, etiqueta_anio, materias in materias_por_anio %}
+            <optgroup label="{{ etiqueta_anio }}">
+              {% for materia in materias %}
+                <option value="{{ materia.pk }}"{% if materia_seleccionada == materia.pk|stringformat:"s" %} selected{% endif %}>{{ materia.nombre_para_filtro }}</option>
+              {% endfor %}
+            </optgroup>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 d-flex flex-wrap gap-2 justify-content-lg-end">
         <button type="submit" class="btn btn-primary">Aplicar filtros</button>
         <a href="/" class="btn btn-outline-secondary">Limpiar</a>
       </div>
@@ -88,7 +92,7 @@
             <p class="text-secondary small mb-4">{{ apunte.descripcion|truncatewords:22 }}</p>
 
             <div class="d-flex align-items-center gap-2 mt-auto">
-              <span class="au-avatar" aria-hidden="true">{{ apunte.usuario.username|first|upper }}</span>
+              <img class="au-avatar au-avatar-img" src="{{ apunte.usuario.get_avatar_url }}" alt="" loading="lazy" aria-hidden="true">
               <div class="small lh-sm">
                 <div class="fw-semibold">{{ apunte.usuario.get_full_name|default:apunte.usuario.username }}</div>
                 <div class="text-secondary">{{ apunte.fecha_creacion|date:"d/m/Y" }}</div>

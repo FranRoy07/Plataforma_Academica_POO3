@@ -6,6 +6,11 @@ from .forms import LoginForm
 
 urlpatterns = [
     path("", views.ApunteListView.as_view(), name="home"),
+    path(
+        "api/buscar-academico/",
+        views.BuscarAcademicoView.as_view(),
+        name="buscar_academico",
+    ),
     path("registro/", views.RegistroView.as_view(), name="registro"),
     path(
         "login/",
