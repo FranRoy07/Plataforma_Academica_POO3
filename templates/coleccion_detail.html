@@ -25,6 +25,9 @@
 
       {% if es_duenio %}
         <div class="d-flex flex-wrap gap-2 mt-4">
+          <a class="btn btn-primary btn-sm" href="{% url 'apunte_nuevo' %}?coleccion={{ coleccion.pk }}&next={% url 'coleccion_detail' coleccion.pk %}">
+            <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Subir apunte
+          </a>
           <a class="btn btn-outline-secondary btn-sm" href="{% url 'coleccion_editar' coleccion.pk %}">
             <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar
           </a>
@@ -57,14 +60,20 @@
     {% empty %}
       <div class="col-12">
         <p class="text-secondary">Esta colección todavía no tiene apuntes.</p>
+        {% if es_duenio %}
+          <a class="btn btn-primary btn-sm" href="{% url 'apunte_nuevo' %}?coleccion={{ coleccion.pk }}&next={% url 'coleccion_detail' coleccion.pk %}">
+            <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Subir el primer apunte
+          </a>
+        {% endif %}
       </div>
     {% endfor %}
   </div>
 
   {% if es_duenio and apuntes %}
     <p class="text-secondary small mt-4">
-      Podés agregar o quitar apuntes desde el detalle de cada apunte, en la
-      sección "Mis colecciones".
+      Podés subir un apunte nuevo con "Subir apunte", o agregar y quitar
+      apuntes existentes desde el detalle de cada apunte, en la sección
+      "Mis colecciones".
     </p>
   {% endif %}
 {% endblock %}

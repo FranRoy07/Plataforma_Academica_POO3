@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied
+from django.core.files.storage import default_storage
 from django.db.models import Avg, Count, F, OuterRef, Q
 from django.forms import modelformset_factory
 from django.http import (
@@ -16,6 +17,7 @@ from django.http import (
 )
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import (
     CreateView,
     DeleteView,
@@ -387,6 +389,38 @@ class ApunteCreateView(LoginRequiredMixin, ConArchivosFormSetMixin, CreateView):
         kwargs["usuario"] = self.request.user
         return kwargs
 
+    def _coleccion_destino(self):
+        """La coleccion propia indicada en ?coleccion=<pk>, si existe."""
+        pk = self.request.GET.get("coleccion")
+        if not pk:
+            return None
+        return Coleccion.objects.filter(pk=pk, usuario=self.request.user).first()
+
+    def get_initial(self):
+        initial = super().get_initial()
+        # Al subir desde una coleccion (?coleccion=<pk>) se marca sola.
+        coleccion = self._coleccion_destino()
+        if coleccion is not None:
+            initial["colecciones"] = [coleccion.pk]
+        return initial
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["coleccion_destino"] = self._coleccion_destino()
+        return context
+
+    def get_success_url(self):
+        # ?next= permite volver a la coleccion desde la que se subio. Solo se
+        # aceptan destinos del propio sitio (evita open redirect).
+        destino = self.request.POST.get("next") or self.request.GET.get("next")
+        if destino and url_has_allowed_host_and_scheme(
+            destino,
+            allowed_hosts={self.request.get_host()},
+            require_https=self.request.is_secure(),
+        ):
+            return destino
+        return super().get_success_url()
+
     def form_valid(self, form):
         form.instance.usuario = self.request.user
         response = super().form_valid(form)
@@ -669,7 +703,26 @@ class PerfilEditView(LoginRequiredMixin, UpdateView):
     def get_object(self, queryset=None):
         return self.request.user
 
+    def post(self, request, *args, **kwargs):
+        # El nombre de la foto hay que capturarlo antes de validar: full_clean()
+        # corre durante is_valid() y ya pisa instance.foto_perfil con la foto
+        # nueva (o la vacia), de modo que despues se pierde la referencia al
+        # archivo viejo que hay que borrar del disco.
+        self._foto_anterior = request.user.foto_perfil.name or ""
+        return super().post(request, *args, **kwargs)
+
     def form_valid(self, form):
+        # Se mira request.FILES y no cleaned_data["foto_perfil"]: FileField.clean
+        # devuelve como "dato inicial" la foto que ya existe, asi que sin subir
+        # nada cleaned_data traeria la vieja y no se podria distinguir.
+        foto_nueva = self.request.FILES.get("foto_perfil")
+        eliminar = form.cleaned_data.get("eliminar_foto")
+        # Se borra el archivo viejo si se reemplaza o si el usuario lo elimina.
+        if getattr(self, "_foto_anterior", "") and (foto_nueva or eliminar):
+            default_storage.delete(self._foto_anterior)
+        # Sin foto nueva, marcar el checkbox deja el campo vacio -> DiceBear.
+        if eliminar and not foto_nueva:
+            form.instance.foto_perfil = None
         response = super().form_valid(form)
         messages.success(self.request, "Tus datos se actualizaron correctamente.")
         return response

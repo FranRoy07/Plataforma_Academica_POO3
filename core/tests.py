@@ -1211,6 +1211,175 @@ class PerfilPropioTests(DatosDePruebaMixin, TestCase):
         self.assertEqual(len(response.context["colecciones_privadas"]), 1)
 
 
+class PerfilEditarFotoTests(DatosDePruebaMixin, TestCase):
+    """La foto de perfil se puede eliminar para volver al avatar de DiceBear."""
+
+    def _datos_perfil(self, **extra):
+        datos = {
+            "first_name": "Ana",
+            "last_name": "Perez",
+            "email": "ana@example.com",
+            "carrera": CARRERA_LICENCIATURA,
+            "biografia": "Estudiante.",
+        }
+        datos.update(extra)
+        return datos
+
+    def _poner_foto(self, nombre="perfil.png"):
+        """Sube una foto de perfil al usuario de prueba y devuelve su nombre."""
+        self.user.foto_perfil = archivo_png(nombre)
+        self.user.save()
+        return self.user.foto_perfil.name
+
+    def test_eliminar_la_foto_vuelve_al_avatar_por_defecto(self):
+        nombre_viejo = self._poner_foto()
+        storage = self.user.foto_perfil.storage
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("perfil_editar"), self._datos_perfil(eliminar_foto="on")
+        )
+
+        self.assertRedirects(response, reverse("perfil"))
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.foto_perfil)
+        self.assertTrue(
+            self.user.get_avatar_url.startswith("https://api.dicebear.com")
+        )
+        self.assertFalse(storage.exists(nombre_viejo))
+
+    def test_la_opcion_de_eliminar_solo_aparece_si_hay_foto(self):
+        self.client.force_login(self.user)
+        sin_foto = self.client.get(reverse("perfil_editar"))
+        self.assertNotContains(sin_foto, "Eliminar foto")
+
+        self._poner_foto()
+        con_foto = self.client.get(reverse("perfil_editar"))
+        self.assertContains(con_foto, "Eliminar foto")
+
+    def test_subir_una_foto_nueva_reemplaza_y_borra_la_vieja(self):
+        nombre_viejo = self._poner_foto("vieja.png")
+        storage = self.user.foto_perfil.storage
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("perfil_editar"),
+            self._datos_perfil(foto_perfil=archivo_png("nueva.png")),
+        )
+
+        self.assertRedirects(response, reverse("perfil"))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.foto_perfil)
+        self.assertNotEqual(self.user.foto_perfil.name, nombre_viejo)
+        self.assertFalse(storage.exists(nombre_viejo))
+
+    def test_con_foto_nueva_el_checkbox_no_la_borra(self):
+        self._poner_foto("vieja.png")
+        self.client.force_login(self.user)
+
+        self.client.post(
+            reverse("perfil_editar"),
+            self._datos_perfil(
+                eliminar_foto="on", foto_perfil=archivo_png("nueva.png")
+            ),
+        )
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.foto_perfil)
+
+
+class SubirApunteAColeccionTests(DatosDePruebaMixin, TestCase):
+    """Desde una coleccion se puede subir un apunte que queda guardado ahi."""
+
+    def setUp(self):
+        super().setUp()
+        self.coleccion = Coleccion.objects.create(
+            titulo="Parciales", usuario=self.user
+        )
+
+    def _datos_apunte(self, **extra):
+        datos = {
+            "titulo": "Apunte desde coleccion",
+            "descripcion": "Notas",
+            "archivo": archivo_pdf("desde-coleccion.pdf"),
+            "materia": self.materia.pk,
+            "url_youtube": "",
+            "es_publico": "on",
+            "colecciones": [self.coleccion.pk],
+        }
+        datos.update(extra)
+        return datos
+
+    def test_el_boton_aparece_en_la_tarjeta_y_en_el_detalle(self):
+        self.client.force_login(self.user)
+        destino = reverse("coleccion_detail", kwargs={"pk": self.coleccion.pk})
+        esperado = f"?coleccion={self.coleccion.pk}&next={destino}"
+
+        listado = self.client.get(reverse("colecciones"))
+        self.assertContains(listado, "Subir apunte a la colección")
+        self.assertContains(listado, esperado)
+
+        detalle = self.client.get(destino)
+        self.assertContains(detalle, "Subir apunte")
+        self.assertContains(detalle, esperado)
+
+    def test_apunte_nuevo_precarga_la_coleccion_del_parametro(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("apunte_nuevo"), {"coleccion": self.coleccion.pk}
+        )
+
+        form = response.context["form"]
+        self.assertEqual(
+            [str(pk) for pk in form["colecciones"].value()],
+            [str(self.coleccion.pk)],
+        )
+        self.assertEqual(response.context["coleccion_destino"], self.coleccion)
+        self.assertContains(response, "Se guardará en la colección")
+
+    def test_apunte_nuevo_ignora_coleccion_ajena(self):
+        otro = UsuarioCustom.objects.create_user(
+            username="otro", password="Clave-segura-123"
+        )
+        ajena = Coleccion.objects.create(titulo="Ajena", usuario=otro)
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("apunte_nuevo"), {"coleccion": ajena.pk}
+        )
+
+        self.assertNotIn(
+            ajena.pk, response.context["form"]["colecciones"].value() or []
+        )
+        self.assertIsNone(response.context["coleccion_destino"])
+
+    def test_publicar_vuelve_a_la_coleccion_y_se_agrega_el_apunte(self):
+        self.client.force_login(self.user)
+        destino = reverse("coleccion_detail", kwargs={"pk": self.coleccion.pk})
+        url = reverse("apunte_nuevo")
+
+        response = self.client.post(
+            f"{url}?coleccion={self.coleccion.pk}&next={destino}",
+            self._datos_apunte(),
+        )
+
+        self.assertRedirects(response, destino)
+        apunte = Apunte.objects.get(titulo="Apunte desde coleccion")
+        self.assertTrue(self.coleccion.apuntes.filter(pk=apunte.pk).exists())
+
+    def test_next_inseguro_se_ignora_y_va_al_apunte(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            f"{reverse('apunte_nuevo')}?coleccion={self.coleccion.pk}&next=https://evil.com/",
+            self._datos_apunte(),
+        )
+
+        apunte = Apunte.objects.get(titulo="Apunte desde coleccion")
+        self.assertRedirects(response, apunte.get_absolute_url())
+
+
 class ReporteTests(DatosDePruebaMixin, TestCase):
     def setUp(self):
         super().setUp()

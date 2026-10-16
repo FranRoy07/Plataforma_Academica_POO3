@@ -120,6 +120,16 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - `ColeccionListView` separa `colecciones_publicas` / `colecciones_privadas` y `templates/colecciones.html`
   las muestra en dos secciones con conteo; la tarjeta es `templates/includes/coleccion_card.html`
   (badge + Ver/Editar/Eliminar, **sin** `stretched-link` para no tapar los botones).
+- **Subir apunte desde la colección**: la tarjeta (`coleccion_card.html`) y el detalle del dueño
+  (`coleccion_detail.html`) traen un botón "Subir apunte a la colección" que enlaza a
+  `{% url 'apunte_nuevo' %}?coleccion={{ pk }}&next={% url 'coleccion_detail' pk %}`.
+  `ApunteCreateView._coleccion_destino()` lee `?coleccion=` y **solo si es del usuario**:
+  `get_initial()` precarga `{"colecciones": [pk]}` (el checkbox aparece marcado) y
+  `get_context_data()` expone `coleccion_destino` para el aviso de `apunte_form.html`.
+  `get_success_url()` honra `?next=` **solo si `url_has_allowed_host_and_scheme` lo permite**
+  (evita open redirect); si no, cae al detalle del apunte vía `get_absolute_url()`.
+  Como el `<form>` de `apunte_form.html` no tiene `action`, el query string (`coleccion` + `next`)
+  viaja igual al POST.
 
 ## Perfil del usuario
 
@@ -127,6 +137,13 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
   (los del usuario en sesión) y `total_privados`. `templates/perfil.html` muestra tarjetas `.au-stat`
   (apuntes / privados / colecciones) y una lista de sus apuntes con badges Público/Privado.
 - `PerfilPublicoView` (`/u/<username>/`, pública) es la vista de otro usuario (`perfil_publico.html`).
+- **Eliminar la foto de perfil**: `PerfilForm` declara el campo no-modelo `eliminar_foto`
+  (`BooleanField`, solo markup); se muestra como checkbox **solo si `user.foto_perfil`** existe,
+  junto al avatar actual. En `PerfilEditView.form_valid` se chequea
+  `request.FILES.get("foto_perfil")` y `cleaned_data["eliminar_foto"]`; si hay foto nueva o está
+  marcado, se borra el archivo viejo con `default_storage.delete(self._foto_anterior)`, y si no hay
+  foto nueva, `form.instance.foto_perfil = None` (vuelve a DiceBear). **La foto nueva gana** sobre
+  el checkbox.
 
 ## Reportes
 
@@ -325,3 +342,8 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - **`CalificacionComentarioForm` recibe `apunte` y `usuario` por keyword** desde `ApunteComentarioCreateView.get_form_kwargs`. No accomplishes lo mismo poniendo el apunte en `instance`: `clean()` corre antes de que `form_valid` lo asigne y el chequeo de "ya calificaste" no encontraria nada.
 - El toggle de ojo de las contrasenas vive en `static/js/app.js`: envuelve cada `input[type=password]` en un `.input-group` y agrega el boton. Usa `data-password-toggleSetup` para no duplicarlo.
 - **`PerfilForm` no expone `username`**: el nombre de usuario no se cambia desde el perfil.
+- **`cleaned_data["foto_perfil"]` no sirve para saber si se subió una foto nueva.** `FileField.clean(data, initial)`
+  usa la foto que ya existe como `initial`, así que sin subir nada devuelve la vieja (y sería "verdadero").
+  Para distinguir, mirá `request.FILES.get("foto_perfil")` (ver `PerfilEditView.form_valid`). Y el nombre
+  del archivo viejo hay que capturarlo en `post()` **antes** del `is_valid()`, porque `full_clean()` ya
+  pisa `instance.foto_perfil`.

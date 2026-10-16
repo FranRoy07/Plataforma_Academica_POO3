@@ -20,16 +20,21 @@
     </div>
   </div>
   <div class="card-footer bg-transparent border-top-0 pt-0 pb-3">
-    <div class="d-flex flex-wrap gap-2">
-      <a class="btn btn-sm btn-outline-primary flex-grow-1" href="{% url 'coleccion_detail' coleccion.pk %}">
-        <i class="bi bi-eye" aria-hidden="true"></i> Ver
+    <div class="d-grid gap-2">
+      <a class="btn btn-sm btn-primary" href="{% url 'apunte_nuevo' %}?coleccion={{ coleccion.pk }}&next={% url 'coleccion_detail' coleccion.pk %}">
+        <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Subir apunte a la colección
       </a>
-      <a class="btn btn-sm btn-outline-secondary flex-grow-1" href="{% url 'coleccion_editar' coleccion.pk %}">
-        <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar
-      </a>
-      <a class="btn btn-sm btn-outline-danger flex-grow-1" href="{% url 'coleccion_borrar' coleccion.pk %}">
-        <i class="bi bi-trash" aria-hidden="true"></i> Eliminar
-      </a>
+      <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-sm btn-outline-primary flex-grow-1" href="{% url 'coleccion_detail' coleccion.pk %}">
+          <i class="bi bi-eye" aria-hidden="true"></i> Ver
+        </a>
+        <a class="btn btn-sm btn-outline-secondary flex-grow-1" href="{% url 'coleccion_editar' coleccion.pk %}">
+          <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar
+        </a>
+        <a class="btn btn-sm btn-outline-danger flex-grow-1" href="{% url 'coleccion_borrar' coleccion.pk %}">
+          <i class="bi bi-trash" aria-hidden="true"></i> Eliminar
+        </a>
+      </div>
     </div>
   </div>
 </article>

@@ -12,8 +12,21 @@
           <form method="post" enctype="multipart/form-data" novalidate>
             {% csrf_token %}
             {% for field in form %}
-              {% include "includes/form_field.html" with field=field %}
+              {% if field.name != "eliminar_foto" %}
+                {% include "includes/form_field.html" with field=field %}
+              {% endif %}
             {% endfor %}
+            {% if user.foto_perfil %}
+              <div class="mb-3 d-flex align-items-center gap-3">
+                <img class="rounded-circle au-avatar-perfil" src="{{ user.get_avatar_url }}" alt="Tu foto de perfil actual" width="64" height="64" loading="lazy">
+                <div class="form-check">
+                  {{ form.eliminar_foto }}
+                  <label class="form-check-label" for="{{ form.eliminar_foto.id_for_label }}">
+                    {{ form.eliminar_foto.label }} y volver al avatar por defecto
+                  </label>
+                </div>
+              </div>
+            {% endif %}
             <div class="d-flex flex-wrap gap-2 mt-4">
               <button class="btn btn-primary" type="submit">
                 <i class="bi bi-save" aria-hidden="true"></i> Guardar cambios

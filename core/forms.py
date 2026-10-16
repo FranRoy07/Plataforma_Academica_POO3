@@ -267,6 +267,13 @@ class CalificacionComentarioForm(BootstrapFormMixin, forms.ModelForm):
 class PerfilForm(BootstrapFormMixin, forms.ModelForm):
     """Edicion del perfil del usuario en sesion."""
 
+    # Campo que no vive en el modelo: al marcarlo, la vista borra la foto
+    # subida y el usuario vuelve al avatar generado por DiceBear.
+    eliminar_foto = forms.BooleanField(
+        required=False,
+        label="Eliminar foto de perfil",
+    )
+
     class Meta:
         model = UsuarioCustom
         fields = ("first_name", "last_name", "email", "carrera", "biografia", "foto_perfil")

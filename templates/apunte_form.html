@@ -18,6 +18,13 @@
             </div>
           {% endif %}
 
+          {% if coleccion_destino %}
+            <div class="alert alert-info d-flex align-items-center gap-2" role="status">
+              <i class="bi bi-collection" aria-hidden="true"></i>
+              <span>Se guardará en la colección <strong>{{ coleccion_destino.titulo }}</strong>.</span>
+            </div>
+          {% endif %}
+
           <form method="post" enctype="multipart/form-data" novalidate>
             {% csrf_token %}
             {% for field in form %}
