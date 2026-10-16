@@ -65,7 +65,8 @@ con `data-bs-toggle="offcanvas"`. Nada de controles sueltos en la barra salvo lo
 - En escritorio es una **columna lateral pegajosa** (`<aside class="col-lg-3">` + `offcanvas-lg offcanvas-start`, tarjetas en `col-lg-9`); en móvil es un **cajón** que abre el botón "Filtros" (`d-lg-none`, con punto `.au-filtros-dot` cuando `hay_filtros`).
 - Bootstrap deja el `offcanvas-lg` con `padding: 0` y `background-color: transparent !important` a partir de `lg`: por eso `.au-filtros-panel` (en `static/css/app.css`) repone el borde/tarjeta con `!important` y hace `position: sticky`.
 - El selector de materias es un `<select>` **cerrado** con `<optgroup>` por año. No vuelvas a `size="8"`: era lo que empujaba las tarjetas hacia abajo.
-- Los query params (`q`, `materia`, `carrera`, `anio`, `orden`, `con_video`) no cambian: no toca `core/views.py` ni los tests de filtrado.
+- Los query params (`q`, `materia`, `carrera`, `anio`, `orden`, `con_video`, `privado`) no cambian el resto de la vista: no toca `core/views.py` salvo el `FiltrosApuntesMixin`.
+- El checkbox **"Solo privados"** (`privado=1`) agrega `filter(es_publico=False)`. En `home` solo puede matchear los privados **propios** (o todos para staff) porque `_apuntes_visibles` ya recortó el queryset; en `mis_apuntes` lista los privados del usuario. `hay_filtros` incluye `privado`.
 
 ## Acceso al contenido (Punto de negocio)
 
@@ -73,10 +74,14 @@ El listado (`home`) y el detalle (`apunte_detail`) son **públicos**: los anóni
 carrera, año, autor, fecha y un extracto. Lo que exige sesión se decide en
 `templates/apunte_detail.html` con un `{% if user.is_authenticated %}`:
 
-- Autenticado: descripción completa, embed de YouTube (vía `youtube_embed`), botón "Descargar archivo" y
-  la lista de archivos adjuntos.
+- Autenticado: descripción completa, embed de YouTube (vía `youtube_embed`), visor embebido, botón
+  "Descargar archivo" y la lista de archivos adjuntos.
 - Anónimo: `{{ apunte.descripcion|truncatewords:40|linebreaks }}`, la tarjeta `.au-gate` con el CTA, y
   links a `{% url 'login' %}?next={{ request.path }}` y `{% url 'registro' %}`.
+- **La vista previa y el video viven en una fila de dos columnas** (`<div class="row ... au-media">`,
+  `col-lg-6` cada uno) para que la preview quede más chica y el video al costado; si no hay video, la
+  preview ocupa todo el ancho. La preview sigue siendo pública; el video se reemplaza por la `.au-gate`
+  "Video bloqueado para visitantes" para el anónimo (por eso esa cadena no se puede borrar).
 
 Al agregar campos al detalle, decime vos si van del lado público o del lado bloqueado, y mantené el
 `{% if %}` en el template. **No** agregues `LoginRequiredMixin` a `ApunteDetailView`: el detalle es público
@@ -107,6 +112,21 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
   desde el detalle del apunte. `ColeccionUpdateView`/`ColeccionDeleteView` verifican dueño.
 - En `apunte_detail.html` la sección "Mis colecciones" trae un form POST por colección; el `ya_lo_tiene`
   sale de un `annotate(Count("apuntes", filter=Q(apuntes__pk=apunte.pk)))` en la vista.
+- **Picker al subir**: `ApunteForm` declara un campo no-modelo `colecciones` (`CheckboxSelectMultiple`); su
+  queryset (las colecciones **del usuario**) lo pone `__init__` con `usuario=self.request.user` que inyecta
+  `ApunteCreateView.get_form_kwargs`, y `form_valid` hace `self.object.colecciones.add(*...)` después del save.
+  Es **solo de alta**: `ApunteEditForm` hace `pop("colecciones")` y no se muestra al editar (el toggle por
+  colección vive en el detalle). Si el form se instancia sin `usuario`, el queryset queda vacío (sin opciones).
+- `ColeccionListView` separa `colecciones_publicas` / `colecciones_privadas` y `templates/colecciones.html`
+  las muestra en dos secciones con conteo; la tarjeta es `templates/includes/coleccion_card.html`
+  (badge + Ver/Editar/Eliminar, **sin** `stretched-link` para no tapar los botones).
+
+## Perfil del usuario
+
+- `PerfilView` (`/perfil/`, `LoginRequiredMixin`) es el panel propio: `get_context_data` agrega `apuntes`
+  (los del usuario en sesión) y `total_privados`. `templates/perfil.html` muestra tarjetas `.au-stat`
+  (apuntes / privados / colecciones) y una lista de sus apuntes con badges Público/Privado.
+- `PerfilPublicoView` (`/u/<username>/`, pública) es la vista de otro usuario (`perfil_publico.html`).
 
 ## Reportes
 
@@ -125,6 +145,10 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
   `ConArchivosFormSetMixin`. En el POST el formset se ignora si falta `archivos-TOTAL_FORMS`.
 - `_guardar_archivos` **debe** llamar `formset.save(commit=False)` antes de iterar `formset.deleted_objects`:
   `deleted_objects` no existe hasta ese save.
+- **Cantidad ilimitada de archivos**: `templates/apunte_form.html` envuelve las filas en `#archivos-formset`
+  y expone un `<template id="archivos-vacio">` con `empty_form`; el botón `data-formset-add="archivos"` (IIFE
+  en `static/js/app.js`) clona la plantilla, reemplaza `/__prefix__/g` por el índice y bumpea
+  `id_archivos-TOTAL_FORMS`. Sin JS el formset base sigue funcionando (agrega de a uno).
 - Multi-formato: `.pdf, .txt, .csv, .pptx, .docx, .xlsx, .png, .jpg, .jpeg`. Las imágenes se previsualizan
   con Pillow; el resto muestra un ícono (`icono_archivo`). Tipos que el navegador no puede embeber van como
   descarga.
@@ -173,7 +197,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - **El tiempo en milisegundos vive solo en el JS**: `MS_POPUP` se pasa al CSS como `--au-toast-duracion` para que la barra y el auto-cierre no se desincronicen.
 - El `preventDefault()` en `beforeinstallprompt` es **obligatorio**: sin él el navegador muestra su propio minibanner y el botón nunca dispara.
 - `ocultar()` corre cuando `display-mode: standalone` o con el evento `appinstalled`.
-- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, y que `CACHE_VERSION` sea `"v6"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
+- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, y que `CACHE_VERSION` sea `"v7"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
 - **La PWA web es suficiente** para el alcance del TP: instalable desde Chrome (Android) y Safari (iOS) sin
   build ni tienda. Si algún día se pide un `.apk`, es un paso aparte con Bubblewrap/TWA y **requiere un
   dominio HTTPS público** para que Google valide el asset link; no se puede empaquetar apuntando a
@@ -297,6 +321,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - **`CORRIENDO_TESTS` se evalúa en `settings.py` al importar**, no en cada acceso a `settings`. Un `override_settings(DEBUG=False)` en un test NO cambia `SECURE_SSL_REDIRECT`: el valor ya quedó calculado con `sys.argv` de la invocación. `EntornoDeTestsTests` arranca subprocesos con `DJANGO_DEBUG=0` y `sys.argv` parcheado justamente para medir lo que ve el CI.
 - **`preview_pdf` es un `ImageField` sobre un PNG generado, no un upload.** Por eso en los tests hay que escribir un PDF válido a mano (`_escribir_pdf_valido`) para probar el camino feliz: el `PDF` constante de la suite es un texto cualquiera y `generar_preview` devuelve `False` a propósito.
 - **`BootstrapFormMixin` consulta `self.errors` dentro de su `__init__`.** Eso dispara `full_clean()` -> `clean()` de tu form **antes** de que termines el `__init__`. Si tu `clean()` usa un atributo propio, asignalo antes de llamar a `super().__init__()` o el atributo todavia no existe.
+- **El picker de `colecciones` de `ApunteForm` tiene que recortar el queryset dentro de `full_clean()`.** Angostar `self.fields["colecciones"].queryset` después de `super().__init__()` es tarde: cuando `BootstrapFormMixin` consulta `self.errors` ya corrió la validación con el queryset vacío declarado y cualquier pk elegida se rechaza ("not a valid value"). Por eso `ApunteForm.__init__` guarda `self._usuario` **antes** del `super()` y `full_clean()` llama a `_ajustar_colecciones()` antes de `super().full_clean()`.
 - **`CalificacionComentarioForm` recibe `apunte` y `usuario` por keyword** desde `ApunteComentarioCreateView.get_form_kwargs`. No accomplishes lo mismo poniendo el apunte en `instance`: `clean()` corre antes de que `form_valid` lo asigne y el chequeo de "ya calificaste" no encontraria nada.
 - El toggle de ojo de las contrasenas vive en `static/js/app.js`: envuelve cada `input[type=password]` en un `.input-group` y agrega el boton. Usa `data-password-toggleSetup` para no duplicarlo.
 - **`PerfilForm` no expone `username`**: el nombre de usuario no se cambia desde el perfil.

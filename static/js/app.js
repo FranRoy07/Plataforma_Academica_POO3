@@ -466,3 +466,34 @@
   });
 })();
 
+// --- Archivos adicionales: agregar filas sin recargar -----------------------
+// La formset arranca con una fila (extra=1). Este boton clona la plantilla
+// <template> del formulario y bumpea el TOTAL_FORMS del ManagementForm, que es
+// lo que Django lee para saber cuantas filas trae el POST.
+(function () {
+  "use strict";
+
+  var boton = document.querySelector("[data-formset-add]");
+  if (!boton) return;
+
+  var prefijo = boton.getAttribute("data-formset-add");
+  var contenedor = document.getElementById(prefijo + "-formset");
+  var plantilla = document.getElementById(prefijo + "-vacio");
+  var total = document.getElementById("id_" + prefijo + "-TOTAL_FORMS");
+  if (!contenedor || !plantilla || !total) return;
+
+  boton.addEventListener("click", function () {
+    var indice = parseInt(total.value, 10) || 0;
+    var html = plantilla.innerHTML.replace(/__prefix__/g, indice);
+    var nodo = document.createElement("div");
+    nodo.innerHTML = html.trim();
+    var fila = nodo.firstElementChild;
+    if (!fila) return;
+    contenedor.appendChild(fila);
+    total.value = indice + 1;
+    // El foco va al titulo de la fila nueva para seguir cargando con teclado.
+    var titulo = fila.querySelector("input, select, textarea");
+    if (titulo) titulo.focus();
+  });
+})();
+

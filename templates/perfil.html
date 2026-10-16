@@ -1,4 +1,5 @@
 ﻿{% extends "base.html" %}
+{% load apuntes_extras %}
 
 {% block title %}Mi perfil | Apuntes U{% endblock %}
 
@@ -6,35 +7,53 @@
   <section class="row justify-content-center" aria-labelledby="page-title">
     <div class="col-12 col-lg-8">
       <div class="card">
-        <div class="card-body p-4 p-lg-5 text-center">
-          <img class="rounded-circle au-avatar-perfil mb-3" src="{{ user.get_avatar_url }}" alt="Foto de perfil" width="120" height="120" loading="lazy">
+        <div class="card-body p-4 p-lg-5">
+          <div class="d-flex flex-column flex-sm-row align-items-center gap-4">
+            <img class="rounded-circle au-avatar-perfil" src="{{ user.get_avatar_url }}" alt="Foto de perfil" width="104" height="104" loading="lazy">
+            <div class="flex-grow-1 text-center text-sm-start">
+              <h1 id="page-title" class="h3 mb-1">{{ user.get_full_name|default:user.username }}</h1>
+              {% if user.email %}<p class="text-secondary mb-2">{{ user.email }}</p>{% endif %}
+              {% if user.carrera %}<span class="au-badge-materia">{{ user.carrera }}</span>{% endif %}
+            </div>
+          </div>
 
-          <h1 id="page-title" class="h3 mb-1">{{ user.get_full_name|default:user.username }}</h1>
-          {% if user.email %}<p class="text-secondary mb-0">{{ user.email }}</p>{% endif %}
-
-          <div class="d-flex flex-wrap justify-content-center gap-2 mt-4">
-            {% if user.carrera %}
-              <span class="au-badge-materia">{{ user.carrera }}</span>
-            {% endif %}
-            <span class="au-badge-materia">{{ user.apuntes_publicados.count }} apunte{{ user.apuntes_publicados.count|pluralize:"s" }}</span>
-            <a class="btn btn-primary btn-sm ms-2" href="{% url 'mis_apuntes' %}" aria-label="Ver y gestionar mis apuntes">
-              <i class="bi bi-folder" aria-hidden="true"></i> Ver y Gestionar Mis Apuntes
-            </a>
+          <div class="row g-3 mt-4">
+            <div class="col-6 col-md-4">
+              <div class="au-stat">
+                <span class="au-stat-num">{{ apuntes|length }}</span>
+                <span class="au-stat-label">Apunte{{ apuntes|length|pluralize:"s" }}</span>
+              </div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="au-stat">
+                <span class="au-stat-num">{{ total_privados }}</span>
+                <span class="au-stat-label">Privado{{ total_privados|pluralize:"s" }}</span>
+              </div>
+            </div>
+            <div class="col-12 col-md-4">
+              <div class="au-stat">
+                <span class="au-stat-num">{{ user.colecciones.count }}</span>
+                <span class="au-stat-label">Coleccion{{ user.colecciones.count|pluralize:"es" }}</span>
+              </div>
+            </div>
           </div>
 
           {% if user.biografia %}
-            <div class="text-start mt-4 pt-4 border-top">{{ user.biografia|linebreaks }}</div>
+            <div class="mt-4 pt-4 border-top">{{ user.biografia|linebreaks }}</div>
           {% endif %}
 
-          <div class="d-flex flex-wrap justify-content-center gap-2 mt-4 pt-4 border-top">
+          <div class="d-flex flex-wrap gap-2 mt-4 pt-4 border-top">
             <a class="btn btn-primary" href="{% url 'apunte_nuevo' %}">
               <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Subir un apunte
             </a>
-            <a class="btn btn-outline-secondary" href="{% url 'perfil_editar' %}">
-              <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar perfil
+            <a class="btn btn-outline-secondary" href="{% url 'mis_apuntes' %}">
+              <i class="bi bi-folder" aria-hidden="true"></i> Gestionar mis apuntes
             </a>
             <a class="btn btn-outline-secondary" href="{% url 'colecciones' %}">
               <i class="bi bi-collection" aria-hidden="true"></i> Mis colecciones
+            </a>
+            <a class="btn btn-outline-secondary" href="{% url 'perfil_editar' %}">
+              <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar perfil
             </a>
             <a class="btn btn-outline-secondary" href="{% url 'reportes' %}">
               <i class="bi bi-flag" aria-hidden="true"></i> Mis reportes
@@ -44,6 +63,57 @@
             </a>
           </div>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="row justify-content-center mt-4" aria-labelledby="mis-apuntes-title">
+    <div class="col-12 col-lg-8">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 id="mis-apuntes-title" class="h4 mb-0">
+          <i class="bi bi-folder" aria-hidden="true"></i> Mis apuntes publicados
+        </h2>
+        {% if apuntes %}
+          <a class="btn btn-sm btn-outline-secondary" href="{% url 'mis_apuntes' %}">Ver todos</a>
+        {% endif %}
+      </div>
+
+      <div class="row g-3">
+        {% for apunte in apuntes %}
+          <div class="col-12 col-md-6">
+            <article class="card card-hover h-100">
+              <div class="card-body d-flex flex-column p-3">
+                <p class="mb-2">
+                  <span class="au-badge-materia">{{ apunte.materia.nombre }}</span>
+                  {% if apunte.es_publico %}
+                    <span class="badge text-bg-success ms-1"><i class="bi bi-globe2" aria-hidden="true"></i> Público</span>
+                  {% else %}
+                    <span class="badge text-bg-secondary ms-1"><i class="bi bi-lock-fill" aria-hidden="true"></i> Privado</span>
+                  {% endif %}
+                </p>
+                <h3 class="h6 card-title mb-2">
+                  <a class="stretched-link text-body text-decoration-none" href="{% url 'apunte_detail' apunte.pk %}">{{ apunte.titulo }}</a>
+                </h3>
+                <div class="text-secondary small mt-auto">
+                  <i class="bi {{ apunte.archivo.name|icono_archivo }}" aria-hidden="true"></i>
+                  {{ apunte.materia.codigo }} · {{ apunte.fecha_creacion|date:"d/m/Y" }}
+                </div>
+              </div>
+            </article>
+          </div>
+        {% empty %}
+          <div class="col-12">
+            <div class="card">
+              <div class="card-body text-center py-4">
+                <i class="bi bi-folder fs-1 text-secondary" aria-hidden="true"></i>
+                <p class="text-secondary mb-3 mt-2">Todavía no subiste ningún apunte.</p>
+                <a class="btn btn-primary" href="{% url 'apunte_nuevo' %}">
+                  <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Subir mi primer apunte
+                </a>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
       </div>
     </div>
   </section>

@@ -169,6 +169,9 @@ class FiltrosApuntesMixin:
         if params.get("con_video") == "1":
             queryset = queryset.exclude(url_youtube__isnull=True).exclude(url_youtube="")
 
+        if params.get("privado") == "1":
+            queryset = queryset.filter(es_publico=False)
+
         queryset = _anotar_calificaciones(queryset)
 
         return queryset.order_by(*ORDENES[self.orden_activo()])
@@ -183,6 +186,7 @@ class FiltrosApuntesMixin:
             "busqueda": self.request.GET.get("q", "").strip(),
             "orden": self.orden_activo(),
             "con_video": self.request.GET.get("con_video") == "1",
+            "privado": self.request.GET.get("privado") == "1",
             "materia_seleccionada": self.request.GET.get("materia", ""),
             "carrera_seleccionada": self.request.GET.get("carrera", ""),
             "anio_seleccionado": self.request.GET.get("anio", ""),
@@ -191,7 +195,7 @@ class FiltrosApuntesMixin:
             "anios": Materia.ANIOS,
             "hay_filtros": any(
                 self.request.GET.get(clave)
-                for clave in ("q", "materia", "carrera", "anio", "con_video")
+                for clave in ("q", "materia", "carrera", "anio", "con_video", "privado")
             ),
         }
 
@@ -377,10 +381,20 @@ class ApunteCreateView(LoginRequiredMixin, ConArchivosFormSetMixin, CreateView):
     form_class = ApunteForm
     template_name = "apunte_form.html"
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        # Solo se ofrecen (y se guardan) las colecciones del usuario en sesion.
+        kwargs["usuario"] = self.request.user
+        return kwargs
+
     def form_valid(self, form):
         form.instance.usuario = self.request.user
         response = super().form_valid(form)
         self._guardar_archivos(self.object)
+        # El M2M corre despues del save: el apunte ya tiene pk.
+        colecciones = form.cleaned_data.get("colecciones")
+        if colecciones:
+            self.object.colecciones.add(*colecciones)
         # Generar preview del archivo después de guardar (necesita pk y archivo en disco).
         if generar_preview(self.object):
             self.object.save(update_fields=["preview_pdf"])
@@ -445,6 +459,15 @@ class ApunteDetailView(DetailView):
 
 class PerfilView(LoginRequiredMixin, TemplateView):
     template_name = "perfil.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        apuntes = self.request.user.apuntes_publicados.select_related(
+            "materia", "carrera"
+        ).order_by("-fecha_creacion")
+        context["apuntes"] = apuntes
+        context["total_privados"] = apuntes.filter(es_publico=False).count()
+        return context
 
 
 class ApuntePreviewView(DetailView):
@@ -694,6 +717,13 @@ class ColeccionListView(LoginRequiredMixin, ListView):
             .annotate(total_apuntes=Count("apuntes"))
             .order_by("-fecha_creacion")
         )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        colecciones = list(context["colecciones"])
+        context["colecciones_publicas"] = [c for c in colecciones if c.es_publico]
+        context["colecciones_privadas"] = [c for c in colecciones if not c.es_publico]
+        return context
 
 
 class ColeccionDetailView(DetailView):

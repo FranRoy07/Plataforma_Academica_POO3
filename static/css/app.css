@@ -390,6 +390,36 @@ h1, h2, h3, .h1, .h2, .h3, .h4, .h5, .h6 {
   box-shadow: var(--au-shadow);
 }
 
+/* Dentro de la fila de medios (preview + video) la preview va mas chica: se
+   limita el alto y la imagen se ajusta sin deformarse (contain). */
+.au-media .au-preview-img {
+  max-height: 24rem;
+  object-fit: contain;
+  background-color: var(--au-surface);
+}
+
+/* Visor embebido del archivo principal. Sin alto propio el iframe queda
+   diminuto, y el marco le da el aspecto de tarjeta. */
+.au-visor {
+  border: 1px solid var(--au-border);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.au-visor-frame {
+  width: 100%;
+  height: 70vh;
+  min-height: 22rem;
+  border: 0;
+  display: block;
+}
+
+.au-visor-img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
 .au-avatar {
   width: 2.25rem;
   height: 2.25rem;
@@ -425,6 +455,28 @@ h1, h2, h3, .h1, .h2, .h3, .h4, .h5, .h6 {
   height: 2rem;
   border-radius: 999px;
   object-fit: cover;
+}
+
+/* Tarjetitas de estadisticas del perfil (apuntes, privados, colecciones). */
+.au-stat {
+  border: 1px solid var(--au-border);
+  border-radius: var(--au-radius);
+  background-color: var(--au-surface-soft);
+  padding: 0.9rem;
+  text-align: center;
+  height: 100%;
+}
+
+.au-stat-num {
+  display: block;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.au-stat-label {
+  font-size: 0.8rem;
+  color: var(--au-muted);
 }
 
 .app-footer {

@@ -195,7 +195,7 @@ class PwaTests(SimpleTestCase):
             encoding="utf-8"
         )
 
-        self.assertIn('const CACHE_VERSION = "v6";', sw)
+        self.assertIn('const CACHE_VERSION = "v7";', sw)
 
 
 class AccesibilidadTests(SimpleTestCase):
@@ -1035,6 +1035,180 @@ class ColeccionTests(DatosDePruebaMixin, TestCase):
         )
         self.assertEqual(response.status_code, 404)
         self.assertTrue(Coleccion.objects.filter(pk=coleccion.pk).exists())
+
+
+class FiltroPrivadoTests(DatosDePruebaMixin, TestCase):
+    """El checkbox "Solo privados" del panel de filtros."""
+
+    def setUp(self):
+        super().setUp()
+        self.privado = Apunte.objects.create(
+            titulo="Notas privadas",
+            descripcion="Solo para mi",
+            archivo=archivo_pdf("privado.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+            carrera=self.carrera,
+            es_publico=False,
+        )
+
+    def test_home_filtra_solo_privados(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("home"), {"privado": "1"})
+
+        self.assertContains(response, "Notas privadas")
+        # El apunte publico de base (self.apunte) no debe aparecer.
+        self.assertNotContains(response, "Introducción a Django")
+
+    def test_mis_apuntes_filtra_solo_privados(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("mis_apuntes"), {"privado": "1"})
+
+        self.assertContains(response, "Notas privadas")
+        self.assertNotContains(response, "Introducción a Django")
+
+    def test_anonimo_no_ve_privados_ni_con_el_filtro(self):
+        response = self.client.get(reverse("home"), {"privado": "1"})
+
+        self.assertNotContains(response, "Notas privadas")
+
+
+class ArchivosDinamicosTests(DatosDePruebaMixin, TestCase):
+    """La formset de archivos extra acepta varias filas y ofrece el boton JS."""
+
+    def test_upload_crea_varios_archivos_adicionales(self):
+        self.client.force_login(self.user)
+
+        self.client.post(
+            reverse("apunte_nuevo"),
+            {
+                "titulo": "Material completo",
+                "descripcion": "Varias partes",
+                "archivo": archivo_pdf("principal.pdf"),
+                "materia": self.materia.pk,
+                "url_youtube": "",
+                "es_publico": "on",
+                "archivos-TOTAL_FORMS": "2",
+                "archivos-INITIAL_FORMS": "0",
+                "archivos-MIN_NUM_FORMS": "0",
+                "archivos-MAX_NUM_FORMS": "1000",
+                "archivos-0-titulo_archivo": "Parte 1",
+                "archivos-0-archivo": archivo_pdf("parte1.pdf"),
+                "archivos-1-titulo_archivo": "Parte 2",
+                "archivos-1-archivo": archivo_pdf("parte2.pdf"),
+            },
+        )
+
+        apunte = Apunte.objects.get(titulo="Material completo")
+        self.assertEqual(apunte.archivos_adicionales.count(), 2)
+
+    def test_la_plantilla_ofrece_agregar_archivos_sin_recargar(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("apunte_nuevo"))
+
+        self.assertContains(response, 'data-formset-add="archivos"')
+        self.assertContains(response, 'id="archivos-vacio"')
+        # El empty_form se renderiza con el placeholder que el JS reemplaza.
+        self.assertContains(response, "__prefix__")
+
+
+class ColeccionesPickerTests(DatosDePruebaMixin, TestCase):
+    """El picker de colecciones del formulario de alta de apuntes."""
+
+    def test_upload_agrega_a_las_colecciones_elegidas(self):
+        coleccion = Coleccion.objects.create(titulo="Finales", usuario=self.user)
+        self.client.force_login(self.user)
+
+        self.client.post(
+            reverse("apunte_nuevo"),
+            {
+                "titulo": "Con coleccion",
+                "descripcion": "Notas",
+                "archivo": archivo_pdf("elegida.pdf"),
+                "materia": self.materia.pk,
+                "url_youtube": "",
+                "es_publico": "on",
+                "colecciones": [coleccion.pk],
+            },
+        )
+
+        apunte = Apunte.objects.get(titulo="Con coleccion")
+        self.assertTrue(coleccion.apuntes.filter(pk=apunte.pk).exists())
+
+    def test_el_picker_no_ofrece_ni_acepta_colecciones_ajenas(self):
+        otro = UsuarioCustom.objects.create_user(
+            username="otro", password="Clave-segura-123"
+        )
+        ajena = Coleccion.objects.create(titulo="Coleccion ajena", usuario=otro)
+        self.client.force_login(self.user)
+
+        formulario = self.client.get(reverse("apunte_nuevo"))
+        self.assertNotContains(formulario, "Coleccion ajena")
+
+        # Forzarla por POST invalida el formulario: no se crea el apunte.
+        response = self.client.post(
+            reverse("apunte_nuevo"),
+            {
+                "titulo": "Forzado",
+                "descripcion": "Notas",
+                "archivo": archivo_pdf("forzado.pdf"),
+                "materia": self.materia.pk,
+                "url_youtube": "",
+                "es_publico": "on",
+                "colecciones": [ajena.pk],
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Apunte.objects.filter(titulo="Forzado").exists())
+        self.assertFalse(ajena.apuntes.exists())
+
+    def test_editar_no_muestra_el_picker(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("apunte_editar", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertNotContains(response, 'name="colecciones"')
+
+
+class PerfilPropioTests(DatosDePruebaMixin, TestCase):
+    """El perfil propio lista los apuntes con su visibilidad."""
+
+    def test_lista_apuntes_propios_con_badge_de_privado(self):
+        Apunte.objects.create(
+            titulo="Notas privadas",
+            descripcion="Solo para mi",
+            archivo=archivo_pdf("privado.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+            carrera=self.carrera,
+            es_publico=False,
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("perfil"))
+
+        self.assertContains(response, "Introducción a Django")
+        self.assertContains(response, "Notas privadas")
+        self.assertContains(response, "Privado")
+        self.assertEqual(response.context["total_privados"], 1)
+
+    def test_colecciones_separan_publicas_y_privadas(self):
+        Coleccion.objects.create(titulo="Publica X", usuario=self.user, es_publico=True)
+        Coleccion.objects.create(titulo="Privada Y", usuario=self.user, es_publico=False)
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("colecciones"))
+
+        self.assertContains(response, "Publica X")
+        self.assertContains(response, "Privada Y")
+        self.assertEqual(len(response.context["colecciones_publicas"]), 1)
+        self.assertEqual(len(response.context["colecciones_privadas"]), 1)
 
 
 class ReporteTests(DatosDePruebaMixin, TestCase):

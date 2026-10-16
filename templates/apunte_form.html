@@ -21,11 +21,31 @@
           <form method="post" enctype="multipart/form-data" novalidate>
             {% csrf_token %}
             {% for field in form %}
-              {% include "includes/form_field.html" with field=field %}
+              {% if field.name != "colecciones" %}
+                {% include "includes/form_field.html" with field=field %}
+              {% endif %}
             {% endfor %}
             {% for error in form.non_field_errors %}
               <div class="alert alert-danger">{{ error }}</div>
             {% endfor %}
+
+            {% if form.colecciones %}
+              <div class="mb-3">
+                <span class="form-label d-block">{{ form.colecciones.label }}</span>
+                {% if form.colecciones.help_text %}
+                  <div class="form-text mt-0 mb-2" id="colecciones-ayuda">{{ form.colecciones.help_text }}</div>
+                {% endif %}
+                {% for checkbox in form.colecciones %}
+                  <div class="form-check">
+                    {{ checkbox.tag }}
+                    <label class="form-check-label" for="{{ checkbox.id_for_label }}">{{ checkbox.choice_label }}</label>
+                  </div>
+                {% endfor %}
+                {% for error in form.colecciones.errors %}
+                  <div class="invalid-feedback d-block">{{ error }}</div>
+                {% endfor %}
+              </div>
+            {% endif %}
 
             {% if archivo_formset %}
               <hr class="my-4">
@@ -40,14 +60,28 @@
                   {% for error in archivo_formset.non_form_errors %}{{ error }}{% endfor %}
                 </div>
               {% endif %}
-              {% for f in archivo_formset %}
+              <div id="archivos-formset">
+                {% for f in archivo_formset %}
+                  <div class="au-archivo-form border rounded p-3 mb-3">
+                    {% for hidden in f.hidden_fields %}{{ hidden }}{% endfor %}
+                    {% for field in f.visible_fields %}
+                      {% include "includes/form_field.html" with field=field %}
+                    {% endfor %}
+                  </div>
+                {% endfor %}
+              </div>
+              {# Plantilla que clona el JS para agregar filas sin recargar. #}
+              <template id="archivos-vacio">
                 <div class="au-archivo-form border rounded p-3 mb-3">
-                  {% for hidden in f.hidden_fields %}{{ hidden }}{% endfor %}
-                  {% for field in f.visible_fields %}
+                  {% for hidden in archivo_formset.empty_form.hidden_fields %}{{ hidden }}{% endfor %}
+                  {% for field in archivo_formset.empty_form.visible_fields %}
                     {% include "includes/form_field.html" with field=field %}
                   {% endfor %}
                 </div>
-              {% endfor %}
+              </template>
+              <button type="button" class="btn btn-outline-secondary mb-2" data-formset-add="archivos">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i> Agregar otro archivo
+              </button>
             {% endif %}
 
             <div class="d-flex flex-wrap gap-2 pt-2">

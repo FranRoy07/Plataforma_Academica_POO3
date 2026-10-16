@@ -15,29 +15,48 @@
     </div>
   </section>
 
-  <div class="row g-4">
-    {% for coleccion in colecciones %}
-      <div class="col-12 col-md-6 col-lg-4">
-        <article class="card card-hover h-100">
-          <div class="card-body d-flex flex-column p-4">
-            <p class="mb-2">
-              {% if coleccion.es_publico %}
-                <span class="badge text-bg-success">Pública</span>
-              {% else %}
-                <span class="badge text-bg-secondary">Privada</span>
-              {% endif %}
-            </p>
-            <h2 class="h5 card-title mb-2">
-              <a class="stretched-link text-body text-decoration-none" href="{% url 'coleccion_detail' coleccion.pk %}">{{ coleccion.titulo }}</a>
-            </h2>
-            {% if coleccion.descripcion %}<p class="text-secondary small mb-3">{{ coleccion.descripcion|truncatewords:20 }}</p>{% endif %}
-            <div class="text-secondary small mt-auto">
-              <i class="bi bi-files" aria-hidden="true"></i> {{ coleccion.total_apuntes }} apunte{{ coleccion.total_apuntes|pluralize:"s" }} &middot; {{ coleccion.fecha_creacion|date:"d/m/Y" }}
-            </div>
+  {% if colecciones %}
+    <section class="mb-5" aria-labelledby="colecciones-publicas-title">
+      <h2 id="colecciones-publicas-title" class="h4 mb-3">
+        <i class="bi bi-globe2" aria-hidden="true"></i> Públicas
+        <span class="text-secondary small fw-normal">({{ colecciones_publicas|length }})</span>
+      </h2>
+      <div class="row g-4">
+        {% for coleccion in colecciones_publicas %}
+          <div class="col-12 col-md-6 col-lg-4">
+            {% include "includes/coleccion_card.html" with coleccion=coleccion %}
           </div>
-        </article>
+        {% empty %}
+          <div class="col-12">
+            <p class="text-secondary small mb-0">No tenés colecciones públicas todavía.</p>
+          </div>
+        {% endfor %}
       </div>
-    {% empty %}
+    </section>
+
+    <section aria-labelledby="colecciones-privadas-title">
+      <h2 id="colecciones-privadas-title" class="h4 mb-1">
+        <i class="bi bi-lock-fill" aria-hidden="true"></i> Privadas
+        <span class="text-secondary small fw-normal">({{ colecciones_privadas|length }})</span>
+      </h2>
+      <p class="text-secondary small">
+        Solo vos las ves. Acá podés guardar tus propios apuntes y también los
+        que encuentres en la comunidad, sin que nadie más los vea.
+      </p>
+      <div class="row g-4">
+        {% for coleccion in colecciones_privadas %}
+          <div class="col-12 col-md-6 col-lg-4">
+            {% include "includes/coleccion_card.html" with coleccion=coleccion %}
+          </div>
+        {% empty %}
+          <div class="col-12">
+            <p class="text-secondary small mb-0">No tenés colecciones privadas todavía.</p>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  {% else %}
+    <div class="row">
       <div class="col-12">
         <div class="card">
           <div class="card-body text-center py-5">
@@ -48,6 +67,12 @@
           </div>
         </div>
       </div>
-    {% endfor %}
+    </div>
+  {% endif %}
+
+  <div class="mt-4">
+    <a class="btn btn-sm btn-link text-decoration-none px-0" href="{% url 'perfil' %}">
+      <i class="bi bi-arrow-left" aria-hidden="true"></i> Volver a mi perfil
+    </a>
   </div>
 {% endblock %}

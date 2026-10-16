@@ -93,6 +93,17 @@ class RegistroForm(BootstrapFormMixin, auth_forms.UserCreationForm):
 
 
 class ApunteForm(BootstrapFormMixin, forms.ModelForm):
+    # Campo que no vive en el modelo: el apunte se guarda primero y recien
+    # despues se agrega a las colecciones elegidas (el M2M necesita el pk).
+    # El queryset se recorta a las colecciones del usuario en __init__.
+    colecciones = forms.ModelMultipleChoiceField(
+        queryset=Coleccion.objects.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        label="Guardar en mis colecciones",
+        help_text="Opcional. Elegí en qué colecciones tuyas aparece el apunte.",
+    )
+
     class Meta:
         model = Apunte
         fields = (
@@ -117,7 +128,12 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
             "archivo": forms.FileInput(attrs={"accept": ".pdf,.txt,.csv,.pptx,.docx,.xlsx,.png,.jpg,.jpeg"}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, usuario=None, **kwargs):
+        # BootstrapFormMixin consulta self.errors al final de super().__init__ y
+        # eso dispara full_clean() de una: el queryset de colecciones todavia
+        # seria el vacio declarado y rechazaria cualquier pk elegida. Guardamos
+        # el usuario antes para que full_clean() recorte el queryset a tiempo.
+        self._usuario = usuario
         super().__init__(*args, **kwargs)
         self.fields["materia"].queryset = self.fields["materia"].queryset.order_by(
             "nombre"
@@ -128,6 +144,13 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
         self.fields["es_publico"].help_text = (
             "Desmarcalo para que solo vos puedas verlo."
         )
+        # El picker de colecciones solo ofrece las del propio usuario. En el GET
+        # el queryset no se toca en full_clean, asi que se ajusta aca.
+        self._ajustar_colecciones()
+        # BootstrapFormMixin no conoce CheckboxSelectMultiple y le pone
+        # form-control; los checkboxes necesitan form-check-input.
+        if self.fields.get("colecciones"):
+            self.fields["colecciones"].widget.attrs["class"] = "form-check-input"
         # Optgroups por año. La materia ya no guarda un año propio: el año de
         # referencia sale de sus carreras. El anio del encabezado es el de la
         # Licenciatura, o el menor si la materia no pertenece a esa carrera.
@@ -144,6 +167,22 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
                 grupos.items(), key=lambda par: (par[0] is None, par[0])
             )
         ]
+
+    def _ajustar_colecciones(self):
+        campo = self.fields.get("colecciones")
+        if campo is None:
+            return
+        campo.queryset = (
+            Coleccion.objects.filter(usuario=self._usuario)
+            if self._usuario is not None
+            else Coleccion.objects.none()
+        )
+
+    def full_clean(self):
+        # Se reajusta antes de validar: BootstrapFormMixin dispara full_clean()
+        # dentro de su __init__, antes de que corra el resto del __init__.
+        self._ajustar_colecciones()
+        super().full_clean()
 
 
 class ArchivoApunteForm(BootstrapFormMixin, forms.ModelForm):
@@ -172,6 +211,9 @@ class ApunteEditForm(ApunteForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # El picker de colecciones es solo del alta: al editar, agregar/quitar
+        # apuntes de una coleccion se hace desde el detalle del apunte.
+        self.fields.pop("colecciones", None)
         self.fields["archivo"].required = False
         self.fields["archivo"].help_text = (
             "Dejalo vacio para conservar el PDF que ya tenes subido."
