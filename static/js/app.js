@@ -426,3 +426,43 @@
   });
 })();
 
+// --- Accesibilidad visual (vision del color y contraste) -------------------
+// El selector del footer agrega una clase al <html> que un filtro SVG del CSS
+// usa para simular los tipos de daltonismo o subir el contraste. Se guarda en
+// localStorage para que sobreviva a la recarga.
+(function () {
+  "use strict";
+
+  var selector = document.getElementById("filtro-daltonismo");
+  if (!selector) return;
+
+  var VALORES = ["protanopia", "deuteranopia", "tritanopia", "contraste"];
+
+  function aplicar(valor) {
+    var html = document.documentElement;
+    for (var i = 0; i < VALORES.length; i++) {
+      html.classList.toggle("au-vision-" + VALORES[i], VALORES[i] === valor);
+    }
+    try {
+      localStorage.setItem("accesibilidad", valor);
+    } catch (e) {
+      /* storage bloqueado: el ajuste igual se aplica en esta sesion */
+    }
+  }
+
+  var guardado = "normal";
+  try {
+    guardado = localStorage.getItem("accesibilidad") || "normal";
+  } catch (e) {
+    /* sin storage: queda en normal */
+  }
+  if (VALORES.indexOf(guardado) !== -1) {
+    selector.value = guardado;
+    aplicar(guardado);
+  }
+
+  selector.addEventListener("change", function () {
+    aplicar(selector.value);
+  });
+})();
+

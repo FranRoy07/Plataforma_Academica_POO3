@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Mis reportes | Apuntes U{% endblock %}
+
+{% block content %}
+  <section class="mb-4">
+    <h1 class="au-hero-title mb-2">Mis reportes</h1>
+    <p class="au-lead mb-0">Contenido que reportaste y el estado de su revisión.</p>
+  </section>
+
+  {% if reportes %}
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th scope="col">Tipo</th>
+            <th scope="col">Motivo</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Fecha</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for reporte in reportes %}
+            <tr>
+              <td>
+                {% if reporte.apunte %}
+                  <a class="text-decoration-none" href="{{ reporte.apunte.get_absolute_url }}">{{ reporte.get_elemento_display }}: {{ reporte.apunte.titulo }}</a>
+                {% else %}
+                  {{ reporte.get_elemento_display }}
+                {% endif %}
+              </td>
+              <td>{{ reporte.get_motivo_display }}</td>
+              <td>
+                {% if reporte.estado == "pendiente" %}
+                  <span class="badge text-bg-warning">{{ reporte.get_estado_display }}</span>
+                {% elif reporte.estado == "revisado" %}
+                  <span class="badge text-bg-success">{{ reporte.get_estado_display }}</span>
+                {% else %}
+                  <span class="badge text-bg-secondary">{{ reporte.get_estado_display }}</span>
+                {% endif %}
+              </td>
+              <td class="text-secondary small">{{ reporte.fecha|date:"d/m/Y H:i" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="card">
+      <div class="card-body text-center py-5">
+        <i class="bi bi-flag fs-1 text-secondary" aria-hidden="true"></i>
+        <h2 class="h5 mt-3">Todavía no reportaste nada</h2>
+        <p class="text-secondary mb-0">Cuando reportes un apunte, video o comentario, vas a verlo acá.</p>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}

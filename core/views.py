@@ -1,10 +1,12 @@
+import mimetypes
 from pathlib import Path
 
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied
-from django.db.models import Avg, Count, OuterRef, Q
+from django.db.models import Avg, Count, F, OuterRef, Q
+from django.forms import modelformset_factory
 from django.http import (
     FileResponse,
     Http404,
@@ -28,11 +30,24 @@ from .busqueda_academica import buscar as buscar_academico
 from .forms import (
     ApunteEditForm,
     ApunteForm,
+    ArchivoApunteForm,
     CalificacionComentarioForm,
+    ColeccionForm,
     PerfilForm,
     RegistroForm,
+    ReporteForm,
 )
-from .models import Apunte, CalificacionComentario, Materia, Profesor
+from .models import (
+    Apunte,
+    ArchivoApunte,
+    CalificacionComentario,
+    CARRERA_LICENCIATURA,
+    Carrera,
+    Coleccion,
+    Materia,
+    Reporte,
+    UsuarioCustom,
+)
 from .previews import generar_preview, preview_bytes
 from .validators import es_url_youtube
 
@@ -77,29 +92,79 @@ def _estrellas(puntuacion):
     return range(1, int(puntuacion or 0) + 1)
 
 
+def _contenido_para_tipo(ruta):
+    """Tipo MIME de un archivo por su extension; binario si no se reconoce."""
+    tipo, _ = mimetypes.guess_type(ruta)
+    return tipo or "application/octet-stream"
+
+
+def _apuntes_visibles(queryset, user):
+    """Recorta el queryset a lo que el usuario puede ver.
+
+    Los publicos los ve cualquiera; los privados solo el autor y el staff.
+    """
+    if user.is_staff:
+        return queryset
+    if user.is_authenticated:
+        return queryset.filter(Q(es_publico=True) | Q(usuario=user))
+    return queryset.filter(es_publico=True)
+
+
 class FiltrosApuntesMixin:
     """Busqueda, orden y filtros compartidos por el listado."""
 
     def get_queryset(self):
         params = self.request.GET
-        queryset = Apunte.objects.select_related("materia", "usuario", "profesor")
+        queryset = _apuntes_visibles(
+            Apunte.objects.select_related("materia", "usuario", "carrera"),
+            self.request.user,
+        )
 
         busqueda = params.get("q", "").strip()
         if busqueda:
             queryset = queryset.filter(
                 Q(titulo__icontains=busqueda)
+                | Q(descripcion__icontains=busqueda)
                 | Q(materia__nombre__icontains=busqueda)
-                | Q(profesor__nombre__icontains=busqueda)
-                | Q(profesor__apellido__icontains=busqueda)
+                | Q(usuario__username__icontains=busqueda)
+                | Q(usuario__first_name__icontains=busqueda)
+                | Q(usuario__last_name__icontains=busqueda)
             )
-
-        profesor = params.get("profesor", "").strip()
-        if profesor.isdigit():
-            queryset = queryset.filter(profesor_id=int(profesor))
 
         materia = params.get("materia", "").strip()
         if materia.isdigit() and Materia.objects.filter(pk=materia).exists():
             queryset = queryset.filter(materia_id=int(materia))
+
+        carrera = params.get("carrera", "").strip()
+        carrera_sel = None
+        if carrera.isdigit() and Carrera.objects.filter(pk=carrera).exists():
+            carrera_sel = Carrera.objects.get(pk=carrera)
+            queryset = queryset.filter(carrera=carrera_sel)
+
+        anio = params.get("anio", "").strip()
+        if anio.isdigit() and int(anio) in dict(Materia.ANIOS):
+            anio = int(anio)
+            # El año de un apunte sale del enlace (materia, carrera del apunte).
+            # Si el apunte no tiene carrera, se cae al año de referencia de la
+            # materia (el de la Licenciatura). El filtro respeta esa logica.
+            if carrera_sel:
+                queryset = queryset.filter(
+                    materia__carreras_en__carrera=carrera_sel,
+                    materia__carreras_en__anio=anio,
+                )
+            else:
+                queryset = queryset.filter(
+                    Q(
+                        carrera__isnull=False,
+                        materia__carreras_en__carrera=F("carrera"),
+                        materia__carreras_en__anio=anio,
+                    )
+                    | Q(
+                        carrera__isnull=True,
+                        materia__carreras_en__carrera__nombre=CARRERA_LICENCIATURA,
+                        materia__carreras_en__anio=anio,
+                    )
+                ).distinct()
 
         if params.get("con_video") == "1":
             queryset = queryset.exclude(url_youtube__isnull=True).exclude(url_youtube="")
@@ -117,27 +182,34 @@ class FiltrosApuntesMixin:
         return {
             "busqueda": self.request.GET.get("q", "").strip(),
             "orden": self.orden_activo(),
-            "profesor_seleccionado": self.request.GET.get("profesor", ""),
             "con_video": self.request.GET.get("con_video") == "1",
             "materia_seleccionada": self.request.GET.get("materia", ""),
+            "carrera_seleccionada": self.request.GET.get("carrera", ""),
+            "anio_seleccionado": self.request.GET.get("anio", ""),
             "materias_por_anio": self._materias_por_anio(),
-            "profesores": Profesor.objects.all(),
+            "carreras": Carrera.objects.all(),
+            "anios": Materia.ANIOS,
+            "hay_filtros": any(
+                self.request.GET.get(clave)
+                for clave in ("q", "materia", "carrera", "anio", "con_video")
+            ),
         }
 
     def _materias_por_anio(self):
-        """Agrupa las materias por año para el select de "Años y Materias".
+        """Agrupa las materias por año de referencia para el select de filtros.
 
-        El encabezado del grupo es el año; debajo van todas las materias de ese
-        año, mezcladas entre las tres carreras (con su sigla si son solo de
-        una tecnicatura, ver Materia.nombre_para_filtro).
+        La materia ya no tiene un año propio: se agrupa por ``anio_referencia``
+        (el de la Licenciatura, o el menor si no pertenece a esa carrera).
         """
         etiqueta_anio = dict(Materia.ANIOS)
         grupos = {}
-        for materia in Materia.objects.all().order_by("anio", "nombre"):
-            grupos.setdefault(materia.anio, []).append(materia)
+        for materia in Materia.objects.all().prefetch_related("carreras_en__carrera"):
+            grupos.setdefault(materia.anio_referencia, []).append(materia)
         return [
-            (anio, etiqueta_anio.get(anio, str(anio)), materias)
-            for anio, materias in sorted(grupos.items())
+            (anio, etiqueta_anio.get(anio, "Sin año"), materias)
+            for anio, materias in sorted(
+                grupos.items(), key=lambda par: (par[0] is None, par[0])
+            )
         ]
 
 
@@ -230,7 +302,75 @@ class RegistroView(CreateView):
         return response
 
 
-class ApunteCreateView(LoginRequiredMixin, CreateView):
+ArchivoFormSet = modelformset_factory(
+    ArchivoApunte,
+    form=ArchivoApunteForm,
+    extra=1,
+    can_delete=True,
+)
+
+
+class ConArchivosFormSetMixin:
+    """Maneja la formset de archivos adicionales junto al form del apunte.
+
+    Si el POST no trae el ManagementForm (formularios viejos o tests que postean
+    solo los campos del apunte) la formset se ignora en vez de reventar.
+    """
+
+    _formset_prefix = "archivos"
+
+    def _queryset_formset(self):
+        apunte = getattr(self, "object", None)
+        if apunte is None:
+            return ArchivoApunte.objects.none()
+        return ArchivoApunte.objects.filter(apunte=apunte)
+
+    def _formset(self):
+        if self.request.method == "POST":
+            return ArchivoFormSet(
+                self.request.POST,
+                self.request.FILES,
+                prefix=self._formset_prefix,
+                queryset=self._queryset_formset(),
+            )
+        return ArchivoFormSet(
+            prefix=self._formset_prefix, queryset=self._queryset_formset()
+        )
+
+    def _hay_formset_en_post(self):
+        return f"{self._formset_prefix}-TOTAL_FORMS" in self.request.POST
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["archivo_formset"] = kwargs.get("archivo_formset") or self._formset()
+        return context
+
+    def _guardar_archivos(self, apunte):
+        if not self._hay_formset_en_post():
+            return
+        formset = ArchivoFormSet(
+            self.request.POST,
+            self.request.FILES,
+            prefix=self._formset_prefix,
+            queryset=self._queryset_formset(),
+        )
+        if not formset.is_valid():
+            return
+        instancias = formset.save(commit=False)
+        for borrado in formset.deleted_objects:
+            borrado.delete()
+        for indice, archivo in enumerate(instancias):
+            archivo.apunte = apunte
+            archivo.orden = indice
+            archivo.save()
+
+    def form_invalid(self, form):
+        return self.render_to_response(
+            self.get_context_data(form=form, archivo_formset=self._formset())
+        )
+
+
+class ApunteCreateView(LoginRequiredMixin, ConArchivosFormSetMixin, CreateView):
     """Publicacion de un apunte. El autor siempre es el usuario en sesion."""
 
     model = Apunte
@@ -240,7 +380,8 @@ class ApunteCreateView(LoginRequiredMixin, CreateView):
     def form_valid(self, form):
         form.instance.usuario = self.request.user
         response = super().form_valid(form)
-        # Generar preview del PDF después de guardar (necesita pk y archivo en disco).
+        self._guardar_archivos(self.object)
+        # Generar preview del archivo después de guardar (necesita pk y archivo en disco).
         if generar_preview(self.object):
             self.object.save(update_fields=["preview_pdf"])
         messages.success(self.request, "Tu apunte se publico correctamente.")
@@ -254,7 +395,13 @@ class ApunteDetailView(DetailView):
 
     def get_queryset(self):
         # Los comentarios son publicos: el gating protege el PDF, no la opinion.
-        return Apunte.objects.select_related("materia", "profesor", "usuario")
+        # Un apunte privado de un tercero se comporta como inexistente (404).
+        return _apuntes_visibles(
+            Apunte.objects.select_related("materia", "carrera", "usuario").prefetch_related(
+                "archivos_adicionales"
+            ),
+            self.request.user,
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -282,6 +429,17 @@ class ApunteDetailView(DetailView):
         context["ya_califico"] = self.request.user.is_authenticated and any(
             c.usuario_id == self.request.user.id for c in calificaciones
         )
+        context["archivos_adicionales"] = apunte.archivos_adicionales.all()
+        # Colecciones del propio usuario que ya contienen este apunte, para
+        # poder agregarlo/quitar de una sin salir del detalle.
+        if self.request.user.is_authenticated:
+            context["mis_colecciones"] = Coleccion.objects.filter(
+                usuario=self.request.user
+            ).annotate(
+                ya_lo_tiene=Count(
+                    "apuntes", filter=Q(apuntes__pk=apunte.pk)
+                )
+            )
         return context
 
 
@@ -300,41 +458,112 @@ class ApuntePreviewView(DetailView):
     model = Apunte
     http_method_names = ["get"]
 
+    def get_queryset(self):
+        return _apuntes_visibles(Apunte.objects.all(), self.request.user)
+
     def get(self, request, *args, **kwargs):
         apunte = self.get_object()
         contenido = preview_bytes(apunte)
         if not contenido:
             return HttpResponseNotFound("Este apunte todavia no tiene vista previa.")
         respuesta = HttpResponse(contenido, content_type="image/png")
-        # El nombre del archivo evita que el navegador la Puedes recargar de mas.
+        # El nombre del archivo evita que el navegador la vuelva a recargar de mas.
         respuesta["Content-Disposition"] = 'inline; filename="preview.png"'
         return respuesta
 
 
-class ApunteArchivoView(LoginRequiredMixin, DetailView):
-    """Descarga el PDF completo. Requiere sesion: es el gating real del archivo.
+def _servir_archivo(campo_archivo, inline=False):
+    """Devuelve un FileResponse para un FieldFile cualquiera.
 
-    Sirve con FileResponse y no con un link a /media/, para que el PDF no quede
-    accesible por URL directa y el bloqueo no dependa del servidor web.
+    El archivo se sirve siempre como bytes desde la vista (no por /media/): asi
+    el bloqueo por sesion no depende de como el servidor web expone MEDIA_ROOT.
+    """
+    nombre = Path(campo_archivo.name).name
+    disposicion = "inline" if inline else "attachment"
+    return FileResponse(
+        campo_archivo.open("rb"),
+        as_attachment=not inline,
+        filename=nombre,
+        content_type=_contenido_para_tipo(nombre),
+        headers={"Content-Disposition": f'{disposicion}; filename="{nombre}"'},
+    )
+
+
+class ApunteArchivoView(LoginRequiredMixin, DetailView):
+    """Descarga el archivo principal. Requiere sesion: es el gating real.
+
+    Sirve con FileResponse y no con un link a /media/, para que el archivo no
+    quede accesible por URL directa y el bloqueo no dependa del servidor web.
     """
 
     model = Apunte
     http_method_names = ["get"]
 
+    def get_queryset(self):
+        return _apuntes_visibles(Apunte.objects.all(), self.request.user)
+
     def get(self, request, *args, **kwargs):
         apunte = self.get_object()
         if not apunte.archivo:
             raise Http404("Este apunte no tiene archivo adjunto.")
-        nombre = Path(apunte.archivo.name).name
-        return FileResponse(
-            apunte.archivo.open("rb"),
-            as_attachment=True,
-            filename=nombre,
-            content_type="application/pdf",
+        return _servir_archivo(apunte.archivo)
+
+
+class ApunteArchivoVisorView(LoginRequiredMixin, DetailView):
+    """Muestra el archivo principal embebido (estilo Drive). Solo con sesion."""
+
+    model = Apunte
+    http_method_names = ["get"]
+
+    def get_queryset(self):
+        return _apuntes_visibles(Apunte.objects.all(), self.request.user)
+
+    def get(self, request, *args, **kwargs):
+        apunte = self.get_object()
+        if not apunte.archivo:
+            raise Http404("Este apunte no tiene archivo adjunto.")
+        return _servir_archivo(apunte.archivo, inline=True)
+
+
+class ArchivoAdjuntoView(LoginRequiredMixin, DetailView):
+    """Descarga de un archivo adicional de un apunte."""
+
+    model = ArchivoApunte
+    http_method_names = ["get"]
+
+    def get_queryset(self):
+        # La visibilidad la define el apunte: un adjunto de un apunte privado
+        # ajeno se comporta como inexistente.
+        return ArchivoApunte.objects.select_related("apunte").filter(
+            apunte__in=_apuntes_visibles(Apunte.objects.all(), self.request.user)
         )
 
+    def get(self, request, *args, **kwargs):
+        archivo = self.get_object()
+        if not archivo.archivo:
+            raise Http404("Este archivo ya no esta disponible.")
+        return _servir_archivo(archivo.archivo)
 
-class ApunteUpdateView(LoginRequiredMixin, EsAutorMixin, UpdateView):
+
+class ArchivoAdjuntoVisorView(LoginRequiredMixin, DetailView):
+    """Muestra un archivo adicional embebido (estilo Drive)."""
+
+    model = ArchivoApunte
+    http_method_names = ["get"]
+
+    def get_queryset(self):
+        return ArchivoApunte.objects.select_related("apunte").filter(
+            apunte__in=_apuntes_visibles(Apunte.objects.all(), self.request.user)
+        )
+
+    def get(self, request, *args, **kwargs):
+        archivo = self.get_object()
+        if not archivo.archivo:
+            raise Http404("Este archivo ya no esta disponible.")
+        return _servir_archivo(archivo.archivo, inline=True)
+
+
+class ApunteUpdateView(LoginRequiredMixin, EsAutorMixin, ConArchivosFormSetMixin, UpdateView):
     """Corrige un apunte propio. La fecha de publicacion no se modifica."""
 
     model = Apunte
@@ -348,6 +577,7 @@ class ApunteUpdateView(LoginRequiredMixin, EsAutorMixin, UpdateView):
         if not archivo_nuevo:
             form.instance.archivo = self.object.archivo
         response = super().form_valid(form)
+        self._guardar_archivos(self.object)
         if archivo_nuevo:
             # La preview es de una pagina concreta: si cambia el PDF hay que
             # volver a renderizar, si no el anonimo veria la anterior.
@@ -420,3 +650,213 @@ class PerfilEditView(LoginRequiredMixin, UpdateView):
         response = super().form_valid(form)
         messages.success(self.request, "Tus datos se actualizaron correctamente.")
         return response
+
+
+class PerfilPublicoView(DetailView):
+    """Perfil publico de un usuario y sus apuntes visibles."""
+
+    model = UsuarioCustom
+    template_name = "perfil_publico.html"
+    context_object_name = "perfil_usuario"
+    slug_field = "username"
+    slug_url_kwarg = "username"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        usuario = self.object
+        apuntes = _apuntes_visibles(
+            Apunte.objects.filter(usuario=usuario).select_related(
+                "materia", "carrera"
+            ),
+            self.request.user,
+        ).order_by("-fecha_creacion")
+        context["apuntes"] = apuntes
+        context["es_uno_mismo"] = (
+            self.request.user.is_authenticated
+            and self.request.user.pk == usuario.pk
+        )
+        context["colecciones"] = Coleccion.objects.filter(
+            usuario=usuario, es_publico=True
+        )
+        return context
+
+
+class ColeccionListView(LoginRequiredMixin, ListView):
+    """Colecciones del usuario en sesion."""
+
+    model = Coleccion
+    template_name = "colecciones.html"
+    context_object_name = "colecciones"
+
+    def get_queryset(self):
+        return (
+            Coleccion.objects.filter(usuario=self.request.user)
+            .annotate(total_apuntes=Count("apuntes"))
+            .order_by("-fecha_creacion")
+        )
+
+
+class ColeccionDetailView(DetailView):
+    """Detalle de una coleccion. Publica por enlace; privada solo para el duenio."""
+
+    model = Coleccion
+    template_name = "coleccion_detail.html"
+    context_object_name = "coleccion"
+
+    def get_queryset(self):
+        qs = Coleccion.objects.select_related("usuario")
+        user = self.request.user
+        if user.is_authenticated:
+            return qs.filter(Q(es_publico=True) | Q(usuario=user))
+        return qs.filter(es_publico=True)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        coleccion = self.object
+        es_duenio = (
+            self.request.user.is_authenticated
+            and coleccion.usuario_id == self.request.user.pk
+        )
+        apuntes = coleccion.apuntes.select_related("materia", "usuario", "carrera")
+        if not es_duenio:
+            apuntes = _apuntes_visibles(apuntes, self.request.user)
+        context["apuntes"] = apuntes.order_by("-fecha_creacion")
+        context["es_duenio"] = es_duenio
+        return context
+
+
+class ColeccionCreateView(LoginRequiredMixin, CreateView):
+    model = Coleccion
+    form_class = ColeccionForm
+    template_name = "coleccion_form.html"
+
+    def form_valid(self, form):
+        form.instance.usuario = self.request.user
+        response = super().form_valid(form)
+        messages.success(self.request, "Tu colección se creó correctamente.")
+        return response
+
+    def get_success_url(self):
+        return reverse("coleccion_detail", kwargs={"pk": self.object.pk})
+
+
+class ColeccionUpdateView(LoginRequiredMixin, UpdateView):
+    model = Coleccion
+    form_class = ColeccionForm
+    template_name = "coleccion_form.html"
+
+    def get_queryset(self):
+        return Coleccion.objects.filter(usuario=self.request.user)
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, "La colección se actualizó correctamente.")
+        return response
+
+    def get_success_url(self):
+        return reverse("coleccion_detail", kwargs={"pk": self.object.pk})
+
+
+class ColeccionDeleteView(LoginRequiredMixin, DeleteView):
+    model = Coleccion
+    template_name = "coleccion_confirm_delete.html"
+    success_url = reverse_lazy("colecciones")
+
+    def get_queryset(self):
+        return Coleccion.objects.filter(usuario=self.request.user)
+
+
+class ColeccionAlternarApunteView(LoginRequiredMixin, View):
+    """Agrega o quita un apunte de una coleccion propia (toggle por POST)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        coleccion = get_object_or_404(
+            Coleccion, pk=kwargs["pk"], usuario=request.user
+        )
+        apunte = get_object_or_404(Apunte, pk=kwargs["apunte_pk"])
+        if not apunte.es_visible_para(request.user):
+            raise Http404("El apunte no existe.")
+        if coleccion.apuntes.filter(pk=apunte.pk).exists():
+            coleccion.apuntes.remove(apunte)
+            messages.info(request, "Se quitó el apunte de la colección.")
+        else:
+            coleccion.apuntes.add(apunte)
+            messages.success(request, "Se agregó el apunte a la colección.")
+        destino = request.POST.get("next") or reverse(
+            "coleccion_detail", kwargs={"pk": coleccion.pk}
+        )
+        return redirect(destino)
+
+
+class ReporteCreateView(LoginRequiredMixin, CreateView):
+    """Reporte de un apunte, su video o un comentario. Solo con sesion."""
+
+    model = Reporte
+    form_class = ReporteForm
+    template_name = "reporte_form.html"
+
+    def _obtener_objeto(self):
+        tipo = self.kwargs["tipo"]
+        pk = self.kwargs["pk"]
+        apuntes_visibles = _apuntes_visibles(Apunte.objects.all(), self.request.user)
+        if tipo == Reporte.Elementos.COMENTARIO:
+            comentario = get_object_or_404(
+                CalificacionComentario.objects.filter(apunte__in=apuntes_visibles),
+                pk=pk,
+            )
+            return tipo, comentario, comentario.apunte
+        apunte = get_object_or_404(apuntes_visibles, pk=pk)
+        return tipo, apunte, apunte
+
+    def _reporte_existente(self, tipo, objeto):
+        filtro = (
+            {"comentario": objeto}
+            if tipo == Reporte.Elementos.COMENTARIO
+            else {"apunte": objeto, "elemento": tipo}
+        )
+        return Reporte.objects.filter(
+            reportante=self.request.user,
+            estado=Reporte.Estados.PENDIENTE,
+            **filtro,
+        ).exists()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        tipo, objeto, apunte = self._obtener_objeto()
+        context["tipo"] = tipo
+        context["objeto"] = objeto
+        context["apunte"] = apunte
+        return context
+
+    def form_valid(self, form):
+        tipo, objeto, apunte = self._obtener_objeto()
+        if self._reporte_existente(tipo, objeto):
+            messages.info(self.request, "Ya reportaste este contenido.")
+            return redirect(apunte.get_absolute_url())
+        form.instance.reportante = self.request.user
+        form.instance.elemento = tipo
+        if tipo == Reporte.Elementos.COMENTARIO:
+            form.instance.comentario = objeto
+        else:
+            form.instance.apunte = objeto
+        response = super().form_valid(form)
+        messages.success(self.request, "Gracias por tu reporte. Lo vamos a revisar.")
+        return response
+
+    def get_success_url(self):
+        return self._obtener_objeto()[2].get_absolute_url()
+
+
+class ReporteListView(LoginRequiredMixin, ListView):
+    """Reportes hechos por el usuario en sesion."""
+
+    model = Reporte
+    template_name = "reportes.html"
+    context_object_name = "reportes"
+
+    def get_queryset(self):
+        return Reporte.objects.filter(reportante=self.request.user).select_related(
+            "apunte", "comentario"
+        )

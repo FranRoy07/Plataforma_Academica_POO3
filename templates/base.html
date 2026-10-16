@@ -24,6 +24,13 @@
         var guardado = localStorage.getItem('tema');
         var preferido = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         document.documentElement.setAttribute('data-bs-theme', guardado || preferido);
+
+        // Accesibilidad visual: la clase se pone antes del pintado para que el
+        // filtro del CSS no aparezca un instante despues.
+        var vision = localStorage.getItem('accesibilidad');
+        if (vision && vision !== 'normal') {
+          document.documentElement.classList.add('au-vision-' + vision);
+        }
       } catch (e) {}
     })();
   </script>
@@ -33,6 +40,18 @@
   <link href="{% static 'css/app.css' %}" rel="stylesheet">
 </head>
 <body class="d-flex flex-column min-vh-100">
+  {# Filtros SVG para simular daltonismo; el CSS los referencia por id. #}
+  <svg class="au-vision-svg" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <filter id="au-protanopia">
+      <feColorMatrix type="matrix" values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0"/>
+    </filter>
+    <filter id="au-deuteranopia">
+      <feColorMatrix type="matrix" values="0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0"/>
+    </filter>
+    <filter id="au-tritanopia">
+      <feColorMatrix type="matrix" values="0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0"/>
+    </filter>
+  </svg>
   <a class="skip-link" href="#contenido">Ir al contenido</a>
 
   <header>
@@ -76,6 +95,10 @@
             </button>
 
             {% if user.is_authenticated %}
+              <a class="btn btn-sm au-nav-btn" href="{% url 'colecciones' %}" aria-label="Mis colecciones">
+                <i class="bi bi-collection" aria-hidden="true"></i>
+                <span class="d-none d-lg-inline">Colecciones</span>
+              </a>
               <a class="btn btn-sm au-nav-btn" href="{% url 'perfil' %}" aria-label="Mi perfil">
                 <img class="au-avatar-mini" src="{{ user.get_avatar_url }}" alt="" aria-hidden="true">
                 <span class="d-none d-sm-inline">Perfil</span>
@@ -121,9 +144,22 @@
   </main>
 
   <footer class="app-footer mt-auto py-4">
-    <div class="container d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2">
+    <div class="container d-flex flex-column flex-sm-row justify-content-between align-items-center gap-3">
       <p class="mb-0 small">Apuntes U &middot; TP2 de POO III</p>
       <p class="mb-0 small">Material compartido por la comunidad.</p>
+      {# Selector de accesibilidad: vision del color y contraste. Se guarda en localStorage. #}
+      <div class="d-flex align-items-center gap-2">
+        <label class="small mb-0 text-nowrap" for="filtro-daltonismo">
+          <i class="bi bi-eye" aria-hidden="true"></i> Accesibilidad
+        </label>
+        <select id="filtro-daltonismo" class="form-select form-select-sm w-auto" aria-label="Ajustes de accesibilidad visual">
+          <option value="normal">Colores normales</option>
+          <option value="protanopia">Protanopia</option>
+          <option value="deuteranopia">Deuteranopia</option>
+          <option value="tritanopia">Tritanopia</option>
+          <option value="contraste">Alto contraste</option>
+        </select>
+      </div>
     </div>
   </footer>
 
@@ -144,7 +180,7 @@
             <button type="submit" class="btn btn-primary flex-shrink-0">Buscar</button>
           </form>
           <p class="text-secondary small">
-            Busca en repositorios académicos abiertos (OpenAlex). El material externo se abre en una pestaña nueva.
+            Busca papers en repositorios abiertos (OpenAlex) y libros (OpenLibrary). El material externo se abre en una pestaña nueva.
           </p>
           <div id="academico-cargando" class="text-center py-4 d-none" role="status">
             <div class="spinner-border text-primary" aria-hidden="true"></div>

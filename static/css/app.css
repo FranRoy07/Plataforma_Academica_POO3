@@ -346,23 +346,6 @@ h1, h2, h3, .h1, .h2, .h3, .h4, .h5, .h6 {
   box-shadow: var(--au-shadow);
 }
 
-/* "Titulos importantes" del resumen del video. */
-.au-titulos {
-  padding-left: 1.1rem;
-  margin-bottom: 0;
-}
-
-.au-titulos li {
-  margin-bottom: 0.25rem;
-}
-
-.au-video-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  flex-wrap: wrap;
-}
-
 .au-avatar {
   width: 2.25rem;
   height: 2.25rem;
@@ -520,18 +503,6 @@ body {
   .card-hover:hover, .card-hover:focus-within { transform: none; }
 }
 
-/* Resumen automático del apunte (extractivo, sin IA externa) */
-.au-resumen {
-  border-left: 3px solid var(--au-brand);
-  background: color-mix(in srgb, var(--au-brand) 8%, transparent);
-  border-radius: 0.5rem;
-  padding: 1rem 1.25rem;
-}
-
-.au-resumen h2 {
-  color: var(--au-brand);
-}
-
 /* Filtros y orden del listado */
 .au-filtros {
   border: 1px solid var(--au-line, rgba(0, 0, 0, 0.08));
@@ -552,3 +523,20 @@ body {
 .au-estrellas {
   letter-spacing: 0.1em;
 }
+
+/* ---------- Accesibilidad visual (daltonismo y contraste) ---------- */
+
+/* Contenedor de los filtros SVG: no debe ocupar lugar ni recibir foco. */
+.au-vision-svg {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* El filtro se aplica sobre <html> (no <body>) para no romper el posicionamiento
+   fijo del popup de instalacion: <html> es el bloque contenedor de los fixed. */
+html.au-vision-protanopia { filter: url("#au-protanopia"); }
+html.au-vision-deuteranopia { filter: url("#au-deuteranopia"); }
+html.au-vision-tritanopia { filter: url("#au-tritanopia"); }
+html.au-vision-contraste { filter: contrast(1.35) saturate(1.2); }

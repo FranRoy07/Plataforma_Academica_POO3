@@ -27,6 +27,29 @@
               <div class="alert alert-danger">{{ error }}</div>
             {% endfor %}
 
+            {% if archivo_formset %}
+              <hr class="my-4">
+              <h2 class="h5">Archivos adicionales (opcional)</h2>
+              <p class="text-secondary small">
+                Podés adjuntar varias partes (Parte 1, Práctica, Teoría...). Cada una
+                queda disponible para ver o descargar en el detalle del apunte.
+              </p>
+              {{ archivo_formset.management_form }}
+              {% if archivo_formset.non_form_errors %}
+                <div class="alert alert-danger" role="alert">
+                  {% for error in archivo_formset.non_form_errors %}{{ error }}{% endfor %}
+                </div>
+              {% endif %}
+              {% for f in archivo_formset %}
+                <div class="au-archivo-form border rounded p-3 mb-3">
+                  {% for hidden in f.hidden_fields %}{{ hidden }}{% endfor %}
+                  {% for field in f.visible_fields %}
+                    {% include "includes/form_field.html" with field=field %}
+                  {% endfor %}
+                </div>
+              {% endfor %}
+            {% endif %}
+
             <div class="d-flex flex-wrap gap-2 pt-2">
               <button class="btn btn-primary" type="submit">
                 <i class="bi bi-check-lg" aria-hidden="true"></i> Publicar apunte

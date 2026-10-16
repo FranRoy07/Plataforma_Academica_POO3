@@ -20,6 +20,42 @@ logger = logging.getLogger(__name__)
 
 PREVIEW_NOMBRE = "preview.png"
 ANCHO_MAXIMO = 900
+EXTENSIONES_IMAGEN = {"png", "jpg", "jpeg"}
+
+
+def extension_de(nombre):
+    """Extension en minusculas sin el punto, o cadena vacia."""
+    if not nombre:
+        return ""
+    return Path(nombre).suffix.lower().lstrip(".")
+
+
+def es_imagen(nombre):
+    return extension_de(nombre) in EXTENSIONES_IMAGEN
+
+
+def es_pdf(nombre):
+    return extension_de(nombre) == "pdf"
+
+
+def puede_previsualizarse(nombre):
+    """True si el navegador puede mostrar el archivo embebido en el visor."""
+    return es_pdf(nombre) or es_imagen(nombre)
+
+
+def icono_para_extension(nombre):
+    """Clase de Bootstrap Icons sugerida para un archivo segun su extension."""
+    return {
+        "pdf": "bi-file-earmark-pdf",
+        "txt": "bi-file-earmark-text",
+        "csv": "bi-file-earmark-spreadsheet",
+        "xlsx": "bi-file-earmark-excel",
+        "docx": "bi-file-earmark-word",
+        "pptx": "bi-file-earmark-slides",
+        "png": "bi-file-earmark-image",
+        "jpg": "bi-file-earmark-image",
+        "jpeg": "bi-file-earmark-image",
+    }.get(extension_de(nombre), "bi-file-earmark")
 
 
 def _abrir_documento(ruta):
@@ -41,11 +77,25 @@ def _guardar_imagen(pagina, destino: Path, ancho_maximo=ANCHO_MAXIMO):
     imagen.save(destino, format="PNG", optimize=True)
 
 
+def _guardar_archivo_imagen(ruta_origen, destino: Path, ancho_maximo=ANCHO_MAXIMO):
+    from PIL import Image
+
+    with Image.open(ruta_origen) as original:
+        imagen = original.convert("RGB")
+        if imagen.width > ancho_maximo:
+            alto = round(imagen.height * ancho_maximo / imagen.width)
+            imagen = imagen.resize((ancho_maximo, alto), Image.LANCZOS)
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        imagen.save(destino, format="PNG", optimize=True)
+
+
 def generar_preview(apunte, ancho_maximo=ANCHO_MAXIMO):
     """Genera y guarda la preview del apunte. Devuelve True si se generó.
 
-    Borra el archivo de preview viejo cuando cambia el PDF, para que no queden
-    imagenes huerfanas en media/. Devuelve False si no se pudo generar.
+    Soporta PDF (pagina 1) e imagenes. El resto de los formatos (txt, docx,
+    pptx, xlsx, csv) no tiene miniatura: se muestra un icono en su lugar.
+    Borra el archivo de preview viejo cuando cambia el archivo, para que no
+    queden imagenes huerfanas en media/. Devuelve False si no se pudo generar.
     """
     if not apunte.archivo:
         return False
@@ -54,23 +104,24 @@ def generar_preview(apunte, ancho_maximo=ANCHO_MAXIMO):
     if anterior:
         borrar_preview_anterior(anterior)
 
-    if not apunte.archivo.name.lower().endswith(".pdf"):
-        logger.warning("Preview omitida: %s no es un PDF", apunte.archivo.name)
+    nombre_archivo = apunte.archivo.name
+    if not puede_previsualizarse(nombre_archivo):
+        logger.warning("Preview omitida: %s no admite miniatura", nombre_archivo)
         return False
 
     try:
         ruta = apunte.archivo.path
-        documento = _abrir_documento(ruta)
-        try:
-            pagina = documento[0]
-            nombre = f"{secrets.token_hex(8)}_{PREVIEW_NOMBRE}"
-            _guardar_imagen(
-                pagina,
-                Path(settings.MEDIA_ROOT) / "previews" / nombre,
-                ancho_maximo=ancho_maximo,
-            )
-        finally:
-            documento.close()
+        nombre = f"{secrets.token_hex(8)}_{PREVIEW_NOMBRE}"
+        destino = Path(settings.MEDIA_ROOT) / "previews" / nombre
+        if es_pdf(nombre_archivo):
+            documento = _abrir_documento(ruta)
+            try:
+                pagina = documento[0]
+                _guardar_imagen(pagina, destino, ancho_maximo=ancho_maximo)
+            finally:
+                documento.close()
+        else:
+            _guardar_archivo_imagen(ruta, destino, ancho_maximo=ancho_maximo)
     except Exception as error:  # noqa: BLE001 - ver docstring
         logger.warning(
             "No se pudo generar la preview de %s: %s", apunte.pk, error

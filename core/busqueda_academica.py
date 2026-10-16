@@ -1,4 +1,4 @@
-"""Búsqueda bibliográfica externa (OpenAlex y CORE).
+"""Búsqueda bibliográfica externa (OpenAlex, CORE y OpenLibrary).
 
 Mismo patrón blando que `core/youtube.py`: solo stdlib (`urllib`), timeout corto
 y, si algo falla, se devuelve una lista vacía en vez de romper la vista.
@@ -8,6 +8,8 @@ Fuentes:
 - CORE (`api.core.ac.uk/v3/search/works`): exige API key. Si no hay key
   configurada, la segunda búsqueda cae a OpenAlex con `has_fulltext:true` y se
   deja un `logger.warning` para acordarse de pedirla.
+- OpenLibrary (`openlibrary.org/search.json`): abierta, sin key. Aporta libros
+  y su enlace a Internet Archive cuando el escaneo es de lectura pública.
 """
 
 import json
@@ -22,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 OPENALEX_WORKS = "https://api.openalex.org/works"
 CORE_SEARCH = "https://api.core.ac.uk/v3/search/works"
+OPENLIBRARY_SEARCH = "https://openlibrary.org/search.json"
 TIMEOUT_SEGUNDOS = 4
 USER_AGENT = "PlataformaAcademica/1.0 (+TP2 POO III)"
 MAX_RESULTADOS = 5
@@ -140,6 +143,63 @@ def _buscar_core(termino, key):
     return resultados
 
 
+def _autores_lista(autores):
+    """Une una lista de nombres (o un string) en un texto legible."""
+    if isinstance(autores, list):
+        nombres = [_texto(a, 120) for a in autores]
+        nombres = [n for n in nombres if n]
+    else:
+        nombres = [n for n in [_texto(autores, 300)] if n]
+    if not nombres:
+        return ""
+    if len(nombres) > 3:
+        return ", ".join(nombres[:3]) + " et al."
+    return ", ".join(nombres)
+
+
+def _normalizar_openlibrary(doc):
+    titulo = _texto(doc.get("title"), 300)
+    if not titulo:
+        return None
+
+    clave = _texto(doc.get("key"), 200)
+    if clave.startswith("/"):
+        url = f"https://openlibrary.org{clave}"
+    else:
+        url = _texto(doc.get("url"), 500)
+
+    # Solo se ofrece descarga cuando el escaneo es de lectura publica en
+    # Internet Archive; los libros "prestables" no dan un PDF directo.
+    pdf_url = ""
+    if doc.get("public_scan_b"):
+        identificadores = doc.get("ia") or []
+        if isinstance(identificadores, list) and identificadores:
+            pdf_url = f"https://archive.org/details/{_texto(identificadores[0], 120)}"
+
+    return {
+        "titulo": titulo,
+        "autores": _autores_lista(doc.get("author_name")),
+        "anio": doc.get("first_publish_year"),
+        "doi_url": url,
+        "pdf_url": pdf_url,
+        "fuente": "OpenLibrary",
+    }
+
+
+def _buscar_openlibrary(termino):
+    consulta = urllib.parse.urlencode({"q": termino, "limit": MAX_RESULTADOS})
+    datos = _pedir(f"{OPENLIBRARY_SEARCH}?{consulta}")
+    if not datos:
+        return []
+
+    resultados = []
+    for doc in datos.get("docs") or []:
+        normalizada = _normalizar_openlibrary(doc)
+        if normalizada:
+            resultados.append(normalizada)
+    return resultados
+
+
 def _segunda_fuente(termino):
     key = getattr(settings, "CORE_API_KEY", "")
     if key:
@@ -164,11 +224,12 @@ def _avisar_sin_key():
 
 
 def buscar(termino):
-    """Combina OpenAlex + CORE (o su fallback) y devuelve una lista normalizada."""
+    """Combina OpenAlex + CORE + OpenLibrary y devuelve una lista normalizada."""
     termino = _texto(termino, 200)
     if not termino:
         return []
 
     resultados = _buscar_openalex(termino, fuente="OpenAlex")
     resultados += _segunda_fuente(termino)
-    return resultados[: MAX_RESULTADOS * 2]
+    resultados += _buscar_openlibrary(termino)
+    return resultados[: MAX_RESULTADOS * 3]

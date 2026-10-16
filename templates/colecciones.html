@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Mis colecciones | Apuntes U{% endblock %}
+
+{% block content %}
+  <section class="mb-4">
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
+      <div>
+        <h1 class="au-hero-title mb-2">Mis colecciones</h1>
+        <p class="au-lead mb-0">Agrupá apuntes por tema, materia o parcial.</p>
+      </div>
+      <a class="btn btn-primary flex-shrink-0" href="{% url 'coleccion_nueva' %}">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i> Nueva colección
+      </a>
+    </div>
+  </section>
+
+  <div class="row g-4">
+    {% for coleccion in colecciones %}
+      <div class="col-12 col-md-6 col-lg-4">
+        <article class="card card-hover h-100">
+          <div class="card-body d-flex flex-column p-4">
+            <p class="mb-2">
+              {% if coleccion.es_publico %}
+                <span class="badge text-bg-success">Pública</span>
+              {% else %}
+                <span class="badge text-bg-secondary">Privada</span>
+              {% endif %}
+            </p>
+            <h2 class="h5 card-title mb-2">
+              <a class="stretched-link text-body text-decoration-none" href="{% url 'coleccion_detail' coleccion.pk %}">{{ coleccion.titulo }}</a>
+            </h2>
+            {% if coleccion.descripcion %}<p class="text-secondary small mb-3">{{ coleccion.descripcion|truncatewords:20 }}</p>{% endif %}
+            <div class="text-secondary small mt-auto">
+              <i class="bi bi-files" aria-hidden="true"></i> {{ coleccion.total_apuntes }} apunte{{ coleccion.total_apuntes|pluralize:"s" }} &middot; {{ coleccion.fecha_creacion|date:"d/m/Y" }}
+            </div>
+          </div>
+        </article>
+      </div>
+    {% empty %}
+      <div class="col-12">
+        <div class="card">
+          <div class="card-body text-center py-5">
+            <i class="bi bi-collection fs-1 text-secondary" aria-hidden="true"></i>
+            <h2 class="h5 mt-3">Todavía no tenés colecciones</h2>
+            <p class="text-secondary mb-4">Creá una para organizar tus apuntes favoritos.</p>
+            <a class="btn btn-primary" href="{% url 'coleccion_nueva' %}">Crear mi primera colección</a>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% endblock %}

@@ -1,23 +1,35 @@
 import json
-import os
 import re
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
 from django.conf import settings
-from django.core import mail
-from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.template import Context, Template
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from . import busqueda_academica
 from .forms import ApunteForm
-from .models import Apunte, CalificacionComentario, Materia, Profesor, UsuarioCustom
-from .validators import TAMANIO_MAXIMO_PDF
+from .models import (
+    CARRERA_LICENCIATURA,
+    CARRERA_REDES,
+    CARRERA_WEB,
+    Apunte,
+    ArchivoApunte,
+    CalificacionComentario,
+    Carrera,
+    Coleccion,
+    Materia,
+    MateriaEnCarrera,
+    Reporte,
+    UsuarioCustom,
+)
+from .previews import generar_preview, icono_para_extension, preview_bytes
+from .validators import TAMANIO_MAXIMO_ARCHIVO
 
 PDF = b"%PDF-1.4 contenido de prueba"
 
@@ -26,8 +38,23 @@ def archivo_pdf(nombre="apunte.pdf"):
     return SimpleUploadedFile(nombre, PDF, content_type="application/pdf")
 
 
+def archivo_png(nombre="imagen.png"):
+    from PIL import Image
+
+    bufer = BytesIO()
+    Image.new("RGB", (24, 12), "red").save(bufer, format="PNG")
+    return SimpleUploadedFile(nombre, bufer.getvalue(), content_type="image/png")
+
+
+def carrera(nombre, sigla="", orden=0):
+    """Devuelve la carrera del plan; la crea si el seed no la trajo."""
+    return Carrera.objects.get_or_create(
+        nombre=nombre, defaults={"sigla": sigla, "orden": orden}
+    )[0]
+
+
 class DatosDePruebaMixin:
-    """Crea usuario, materia y apunte base reutilizando un MEDIA_ROOT temporal.
+    """Crea usuario, carrera, materia y apunte base usando un MEDIA_ROOT temporal.
 
     Aislar MEDIA_ROOT a nivel de clase evita que la suite escriba en media/.
     """
@@ -47,10 +74,14 @@ class DatosDePruebaMixin:
 
     def setUp(self):
         self.user = UsuarioCustom.objects.create_user(
-            username="estudiante", password="Clave-segura-123"
+            username="estudiante",
+            password="Clave-segura-123",
+            carrera=CARRERA_LICENCIATURA,
         )
-        self.materia = Materia.objects.create(
-            nombre="Programación", codigo="POO3", carrera="Licenciatura en Informática"
+        self.carrera = carrera(CARRERA_LICENCIATURA, "LIC", 1)
+        self.materia = Materia.objects.create(nombre="Programación", codigo="POO3")
+        MateriaEnCarrera.objects.create(
+            materia=self.materia, carrera=self.carrera, anio=3
         )
         self.apunte = Apunte.objects.create(
             titulo="Introducción a Django",
@@ -58,6 +89,7 @@ class DatosDePruebaMixin:
             archivo=archivo_pdf("django.pdf"),
             usuario=self.user,
             materia=self.materia,
+            carrera=self.carrera,
         )
 
 
@@ -163,7 +195,37 @@ class PwaTests(SimpleTestCase):
             encoding="utf-8"
         )
 
-        self.assertIn('const CACHE_VERSION = "v4";', sw)
+        self.assertIn('const CACHE_VERSION = "v5";', sw)
+
+
+class AccesibilidadTests(SimpleTestCase):
+    """El selector de daltonismo/contraste del footer y su cadena CSS + JS."""
+
+    def test_el_selector_de_accesibilidad_esta_en_el_footer(self):
+        html = (settings.BASE_DIR / "templates" / "base.html").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('id="filtro-daltonismo"', html)
+        for valor in ("normal", "protanopia", "deuteranopia", "tritanopia", "contraste"):
+            self.assertIn(f'value="{valor}"', html)
+
+    def test_el_js_aplica_el_filtro_y_lo_persiste(self):
+        js = (settings.BASE_DIR / "static" / "js" / "app.js").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("filtro-daltonismo", js)
+        self.assertIn("au-vision-", js)
+        self.assertIn('localStorage.setItem("accesibilidad"', js)
+
+    def test_el_css_tiene_las_clases_de_vision(self):
+        css = (settings.BASE_DIR / "static" / "css" / "app.css").read_text(
+            encoding="utf-8"
+        )
+
+        for valor in ("protanopia", "deuteranopia", "tritanopia", "contraste"):
+            self.assertIn(f"html.au-vision-{valor}", css)
 
 
 class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
@@ -188,6 +250,7 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
                 archivo=archivo_pdf(f"extra-{numero}.pdf"),
                 usuario=self.user,
                 materia=self.materia,
+                carrera=self.carrera,
             )
 
         primera = self.client.get(reverse("home"))
@@ -207,7 +270,7 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
                 "first_name": "Nueva",
                 "last_name": "Persona",
                 "email": "nueva@example.com",
-                "carrera": "Licenciatura en Informática",
+                "carrera": CARRERA_LICENCIATURA,
                 "password1": "Una-clave-segura-123",
                 "password2": "Una-clave-segura-123",
             },
@@ -216,6 +279,26 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         self.assertRedirects(response, reverse("home"))
         self.assertTrue(UsuarioCustom.objects.filter(username="nueva").exists())
         self.assertTrue(self.client.session.get("_auth_user_id"))
+
+    def test_registration_rejects_an_email_already_used(self):
+        UsuarioCustom.objects.create_user(
+            username="ocupado", email="ocupado@example.com", password="Clave-segura-123"
+        )
+
+        response = self.client.post(
+            reverse("registro"),
+            {
+                "username": "nueva",
+                "email": "ocupado@example.com",
+                "carrera": CARRERA_LICENCIATURA,
+                "password1": "Una-clave-segura-123",
+                "password2": "Una-clave-segura-123",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Ya existe una cuenta registrada con este email")
+        self.assertFalse(UsuarioCustom.objects.filter(username="nueva").exists())
 
     def test_registration_redirects_when_already_authenticated(self):
         self.client.force_login(self.user)
@@ -320,7 +403,7 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
             response, f"{reverse('login')}?next={reverse('apunte_nuevo')}"
         )
 
-    def test_authenticated_user_can_upload_a_pdf(self):
+    def test_authenticated_user_can_upload_a_file(self):
         self.client.force_login(self.user)
 
         response = self.client.post(
@@ -331,7 +414,7 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
                 "archivo": archivo_pdf("nuevo.pdf"),
                 "materia": self.materia.pk,
                 "url_youtube": "",
-                "profesor": "",
+                "es_publico": "on",
             },
         )
 
@@ -345,20 +428,47 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
             nuevo_apunte.archivo.storage.exists(nuevo_apunte.archivo.name)
         )
 
-    def test_upload_rejects_a_non_pdf_file(self):
+    def test_upload_creates_the_additional_files_from_the_formset(self):
+        self.client.force_login(self.user)
+
+        self.client.post(
+            reverse("apunte_nuevo"),
+            {
+                "titulo": "Con adjuntos",
+                "descripcion": "Notas",
+                "archivo": archivo_pdf("principal.pdf"),
+                "materia": self.materia.pk,
+                "url_youtube": "",
+                "es_publico": "on",
+                "archivos-TOTAL_FORMS": "1",
+                "archivos-INITIAL_FORMS": "0",
+                "archivos-MIN_NUM_FORMS": "0",
+                "archivos-MAX_NUM_FORMS": "1000",
+                "archivos-0-titulo_archivo": "Parte 1",
+                "archivos-0-archivo": archivo_pdf("parte1.pdf"),
+            },
+        )
+
+        apunte = Apunte.objects.get(titulo="Con adjuntos")
+        self.assertEqual(apunte.archivos_adicionales.count(), 1)
+        self.assertEqual(
+            apunte.archivos_adicionales.first().titulo_archivo, "Parte 1"
+        )
+
+    def test_upload_rejects_an_unsupported_extension(self):
         self.client.force_login(self.user)
 
         response = self.client.post(
             reverse("apunte_nuevo"),
             {
                 "titulo": "Archivo inválido",
-                "descripcion": "No es un PDF",
+                "descripcion": "No es un formato permitido",
                 "archivo": SimpleUploadedFile(
-                    "notas.txt", b"texto plano", content_type="text/plain"
+                    "notas.exe", b"binario", content_type="application/octet-stream"
                 ),
                 "materia": self.materia.pk,
                 "url_youtube": "",
-                "profesor": "",
+                "es_publico": "on",
             },
         )
 
@@ -368,7 +478,8 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
     def test_upload_rejects_a_file_over_the_size_limit(self):
         self.client.force_login(self.user)
         enorme = SimpleUploadedFile(
-            "enorme.pdf", b"%PDF-1.4" + b"0" * (TAMANIO_MAXIMO_PDF + 1),
+            "enorme.pdf",
+            b"%PDF-1.4" + b"0" * (TAMANIO_MAXIMO_ARCHIVO + 1),
             content_type="application/pdf",
         )
 
@@ -380,7 +491,7 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
                 "archivo": enorme,
                 "materia": self.materia.pk,
                 "url_youtube": "",
-                "profesor": "",
+                "es_publico": "on",
             },
         )
 
@@ -399,7 +510,7 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
                 "archivo": archivo_pdf("mensaje.pdf"),
                 "materia": self.materia.pk,
                 "url_youtube": "",
-                "profesor": "",
+                "es_publico": "on",
             },
         )
 
@@ -421,8 +532,8 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         self.assertContains(
             response, "https://www.youtube-nocookie.com/embed/abcdefghijk"
         )
-        self.assertContains(response, "Descargar PDF")
-        # El PDF ya no se enlaza a /media/: pasa por la vista con login.
+        self.assertContains(response, "Descargar archivo")
+        # El archivo ya no se enlaza a /media/: pasa por la vista con login.
         self.assertContains(
             response, reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
         )
@@ -450,11 +561,11 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         self.assertNotContains(response, "youtube-nocookie.com")
         self.assertNotContains(response, "<iframe")
 
-        # CAMBIO INTENCIONAL: el boton "Descargar PDF" ahora SI aparece, pero
+        # CAMBIO INTENCIONAL: el boton de descarga ahora SI aparece, pero
         # deshabilitado. Pasa a ser parte de la promesa de la pagina: el
         # anonimo tiene que ver que el apunte es descargable y que le falta
         # iniciar sesion. Lo que no puede es la URL del archivo.
-        self.assertContains(response, "Descargar PDF")
+        self.assertContains(response, "Descargar archivo")
         self.assertContains(response, "Requiere iniciar sesión")
         self.assertNotContains(
             response, reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
@@ -497,7 +608,7 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Descargar PDF")
+        self.assertContains(response, "Descargar archivo")
         # El enlace apunta a la vista protegida, no a /media/...: por eso el
         # HTML autenticado tampoco debe filtrar la URL cruda del archivo.
         self.assertContains(
@@ -539,7 +650,41 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         self.assertRedirects(response, reverse("home"))
         self.assertNotIn("_auth_user_id", self.client.session)
 
-    # --- Tests para eliminación de resumen y nueva funcionalidad "Mis Apuntes" ---
+    # --- Filtros por carrera y año ---
+
+    def test_home_filtra_por_carrera(self):
+        web = carrera(CARRERA_WEB, "WEB", 3)
+        MateriaEnCarrera.objects.create(materia=self.materia, carrera=web, anio=1)
+        Apunte.objects.create(
+            titulo="De web",
+            descripcion="Desc",
+            archivo=archivo_pdf("web.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+            carrera=web,
+        )
+
+        # El apunte base es de la Licenciatura; el nuevo es de Web.
+        de_licenciatura = self.client.get(reverse("home"), {"carrera": self.carrera.pk})
+        self.assertEqual(
+            {a.titulo for a in de_licenciatura.context["apuntes"]},
+            {"Introducción a Django"},
+        )
+
+        de_web = self.client.get(reverse("home"), {"carrera": web.pk})
+        self.assertEqual(
+            {a.titulo for a in de_web.context["apuntes"]}, {"De web"}
+        )
+
+    def test_home_filtra_por_anio_sin_carrera(self):
+        # El apunte sin carrera cae al año de referencia (3.º de la Licenciatura).
+        response = self.client.get(reverse("home"), {"anio": 3})
+        self.assertEqual(len(response.context["apuntes"]), 1)
+
+        response = self.client.get(reverse("home"), {"anio": 1})
+        self.assertEqual(len(response.context["apuntes"]), 0)
+
+    # --- Tests de "Mis Apuntes" ---
 
     def test_detail_no_tiene_seccion_resumen(self):
         response = self.client.get(reverse("apunte_detail", kwargs={"pk": self.apunte.pk}))
@@ -561,11 +706,13 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         self.assertEqual(len(response_b.context["apuntes"]), 2)
 
     def test_mis_apuntes_filtros_funcionan(self):
-        # Crear materia distinta a la de setUp para evitar colisión
-        materia_fisica = Materia.objects.create(nombre="Física", codigo="FIS", carrera="Licenciatura en Informática", anio=1)
-        Apunte.objects.create(titulo="Fisica I", descripcion="Desc", archivo=archivo_pdf("f.pdf"), usuario=self.user, materia=materia_fisica)
-        materia2 = Materia.objects.create(nombre="Química", codigo="QUIM", carrera="Licenciatura en Informática", anio=1)
-        Apunte.objects.create(titulo="Química Orgánica", descripcion="Desc", archivo=archivo_pdf("q.pdf"), usuario=self.user, materia=materia2)
+        # Crear materias distintas a la de setUp para evitar colisión
+        materia_fisica = Materia.objects.create(nombre="Física", codigo="FIS")
+        MateriaEnCarrera.objects.create(materia=materia_fisica, carrera=self.carrera, anio=1)
+        Apunte.objects.create(titulo="Fisica I", descripcion="Desc", archivo=archivo_pdf("f.pdf"), usuario=self.user, materia=materia_fisica, carrera=self.carrera)
+        materia2 = Materia.objects.create(nombre="Química", codigo="QUIM")
+        MateriaEnCarrera.objects.create(materia=materia2, carrera=self.carrera, anio=1)
+        Apunte.objects.create(titulo="Química Orgánica", descripcion="Desc", archivo=archivo_pdf("q.pdf"), usuario=self.user, materia=materia2, carrera=self.carrera)
 
         self.client.force_login(self.user)
         response = self.client.get(reverse("mis_apuntes"), {"materia": materia_fisica.pk})
@@ -639,45 +786,497 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         self.assertFalse(Apunte.objects.filter(pk=self.apunte.pk).exists())
 
 
+class VisibilidadApuntesTests(DatosDePruebaMixin, TestCase):
+    """Un apunte privado solo lo ve su autor (o el staff): 404 para el resto."""
+
+    def setUp(self):
+        super().setUp()
+        self.otro = UsuarioCustom.objects.create_user(
+            username="otro", password="Clave-segura-123"
+        )
+        self.privado = Apunte.objects.create(
+            titulo="Apunte privado",
+            descripcion="Solo mio",
+            archivo=archivo_pdf("priv.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+            carrera=self.carrera,
+            es_publico=False,
+        )
+
+    def test_anonimo_recibe_404(self):
+        response = self.client.get(
+            reverse("apunte_detail", kwargs={"pk": self.privado.pk})
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_tercero_autenticado_recibe_404(self):
+        self.client.force_login(self.otro)
+        response = self.client.get(
+            reverse("apunte_detail", kwargs={"pk": self.privado.pk})
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_el_autor_si_lo_ve(self):
+        self.client.force_login(self.user)
+        response = self.client.get(
+            reverse("apunte_detail", kwargs={"pk": self.privado.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Apunte privado")
+
+    def test_el_listado_publico_no_muestra_privados(self):
+        response = self.client.get(reverse("home"))
+        self.assertNotContains(response, "Apunte privado")
+
+    def test_el_listado_autenticado_muestra_los_privados_propios(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, "Apunte privado")
+
+    def test_tercero_no_puede_descargar_el_archivo(self):
+        self.client.force_login(self.otro)
+        response = self.client.get(
+            reverse("apunte_descargar", kwargs={"pk": self.privado.pk})
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_el_staff_ve_los_privados(self):
+        admin = UsuarioCustom.objects.create_superuser(
+            username="admin", email="a@b.com", password="Clave-segura-123"
+        )
+        self.client.force_login(admin)
+        response = self.client.get(
+            reverse("apunte_detail", kwargs={"pk": self.privado.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+
+
+class CarreraYAnioTests(DatosDePruebaMixin, TestCase):
+    """La relacion materia-carrera y el año que se muestra en la ficha."""
+
+    def test_anio_referencia_prefiere_la_licenciatura(self):
+        web = carrera(CARRERA_WEB, "WEB", 3)
+        materia = Materia.objects.create(nombre="Práctica Profesional", codigo="PPS")
+        MateriaEnCarrera.objects.create(materia=materia, carrera=self.carrera, anio=5)
+        MateriaEnCarrera.objects.create(materia=materia, carrera=web, anio=3)
+
+        self.assertEqual(materia.anio_referencia, 5)
+        self.assertEqual(materia.anio_en_carrera(web), 3)
+        self.assertEqual(materia.anio_en_carrera(self.carrera), 5)
+
+    def test_anio_referencia_usa_el_menor_si_no_esta_en_licenciatura(self):
+        web = carrera(CARRERA_WEB, "WEB", 3)
+        redes = carrera(CARRERA_REDES, "RED", 2)
+        materia = Materia.objects.create(nombre="Redes", codigo="REDESX")
+        MateriaEnCarrera.objects.create(materia=materia, carrera=web, anio=2)
+        MateriaEnCarrera.objects.create(materia=materia, carrera=redes, anio=1)
+
+        self.assertEqual(materia.anio_referencia, 1)
+
+    def test_anio_referencia_es_none_sin_carreras(self):
+        materia = Materia.objects.create(nombre="Suelta", codigo="SUELTA")
+        self.assertIsNone(materia.anio_referencia)
+
+    def test_anio_mostrado_usa_la_carrera_del_apunte(self):
+        web = carrera(CARRERA_WEB, "WEB", 3)
+        MateriaEnCarrera.objects.create(materia=self.materia, carrera=web, anio=1)
+        apunte = Apunte.objects.create(
+            titulo="De web",
+            descripcion="Desc",
+            archivo=archivo_pdf("web.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+            carrera=web,
+        )
+
+        self.assertEqual(apunte.anio_mostrado, 1)
+
+    def test_anio_mostrado_cae_al_de_referencia_sin_carrera(self):
+        apunte = Apunte.objects.create(
+            titulo="Sin carrera",
+            descripcion="Desc",
+            archivo=archivo_pdf("sin.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+        )
+
+        self.assertEqual(apunte.anio_mostrado, 3)
+
+
+class ArchivoAdjuntoTests(DatosDePruebaMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.adjunto = ArchivoApunte.objects.create(
+            apunte=self.apunte,
+            titulo_archivo="Parte 2",
+            archivo=archivo_pdf("parte2.pdf"),
+        )
+
+    def test_la_descarga_requiere_sesion(self):
+        response = self.client.get(
+            reverse("archivo_descargar", kwargs={"pk": self.adjunto.pk})
+        )
+        self.assertRedirects(
+            response,
+            f"{reverse('login')}?next={reverse('archivo_descargar', kwargs={'pk': self.adjunto.pk})}",
+        )
+
+    def test_autenticado_descarga_el_adjunto(self):
+        self.client.force_login(self.user)
+        response = self.client.get(
+            reverse("archivo_descargar", kwargs={"pk": self.adjunto.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("parte2.pdf", response["Content-Disposition"])
+
+    def test_el_detalle_autenticado_lista_los_adjuntos(self):
+        self.client.force_login(self.user)
+        response = self.client.get(self.apunte.get_absolute_url())
+        self.assertContains(response, "Parte 2")
+
+    def test_el_detalle_anonimo_no_muestra_los_adjuntos(self):
+        response = self.client.get(self.apunte.get_absolute_url())
+        self.assertNotContains(response, "Parte 2")
+
+
+class ColeccionTests(DatosDePruebaMixin, TestCase):
+    def test_crear_coleccion_asigna_al_usuario(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("coleccion_nueva"),
+            {"titulo": "Finales", "descripcion": "", "es_publico": "on"},
+        )
+
+        coleccion = Coleccion.objects.get(titulo="Finales")
+        self.assertEqual(coleccion.usuario, self.user)
+        self.assertRedirects(
+            response, reverse("coleccion_detail", kwargs={"pk": coleccion.pk})
+        )
+
+    def test_crear_coleccion_requiere_sesion(self):
+        response = self.client.get(reverse("coleccion_nueva"))
+        self.assertRedirects(
+            response,
+            f"{reverse('login')}?next={reverse('coleccion_nueva')}",
+        )
+
+    def test_alternar_agrega_y_quita(self):
+        coleccion = Coleccion.objects.create(titulo="C", usuario=self.user)
+        url = reverse(
+            "coleccion_alternar_apunte",
+            kwargs={"pk": coleccion.pk, "apunte_pk": self.apunte.pk},
+        )
+        self.client.force_login(self.user)
+
+        self.client.post(url)
+        self.assertTrue(coleccion.apuntes.filter(pk=self.apunte.pk).exists())
+
+        self.client.post(url)
+        self.assertFalse(coleccion.apuntes.filter(pk=self.apunte.pk).exists())
+
+    def test_solo_el_duenio_puede_alternar(self):
+        coleccion = Coleccion.objects.create(titulo="C", usuario=self.user)
+        otro = UsuarioCustom.objects.create_user(
+            username="otro", password="Clave-segura-123"
+        )
+        self.client.force_login(otro)
+        response = self.client.post(
+            reverse(
+                "coleccion_alternar_apunte",
+                kwargs={"pk": coleccion.pk, "apunte_pk": self.apunte.pk},
+            )
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_coleccion_publica_visible_por_anonimo(self):
+        coleccion = Coleccion.objects.create(
+            titulo="Pública", usuario=self.user, es_publico=True
+        )
+        response = self.client.get(
+            reverse("coleccion_detail", kwargs={"pk": coleccion.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_coleccion_privada_404_para_tercero(self):
+        coleccion = Coleccion.objects.create(
+            titulo="Privada", usuario=self.user, es_publico=False
+        )
+        otro = UsuarioCustom.objects.create_user(
+            username="otro", password="Clave-segura-123"
+        )
+        self.client.force_login(otro)
+        response = self.client.get(
+            reverse("coleccion_detail", kwargs={"pk": coleccion.pk})
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_la_lista_solo_muestra_las_propias(self):
+        Coleccion.objects.create(titulo="Mía", usuario=self.user)
+        otro = UsuarioCustom.objects.create_user(
+            username="otro", password="Clave-segura-123"
+        )
+        Coleccion.objects.create(titulo="Ajena", usuario=otro)
+
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("colecciones"))
+
+        self.assertContains(response, "Mía")
+        self.assertNotContains(response, "Ajena")
+
+    def test_borrar_coleccion_solo_el_duenio(self):
+        coleccion = Coleccion.objects.create(titulo="C", usuario=self.user)
+        otro = UsuarioCustom.objects.create_user(
+            username="otro", password="Clave-segura-123"
+        )
+        self.client.force_login(otro)
+        response = self.client.post(
+            reverse("coleccion_borrar", kwargs={"pk": coleccion.pk})
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(Coleccion.objects.filter(pk=coleccion.pk).exists())
+
+
+class ReporteTests(DatosDePruebaMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.otro = UsuarioCustom.objects.create_user(
+            username="otro", password="Clave-segura-123"
+        )
+
+    def test_requiere_sesion(self):
+        url = reverse("reporte_nuevo", kwargs={"tipo": "apunte", "pk": self.apunte.pk})
+        response = self.client.get(url)
+        self.assertRedirects(response, f"{reverse('login')}?next={url}")
+
+    def test_reporte_de_apunte(self):
+        self.client.force_login(self.otro)
+        response = self.client.post(
+            reverse("reporte_nuevo", kwargs={"tipo": "apunte", "pk": self.apunte.pk}),
+            {"motivo": Reporte.Motivos.SPAM, "detalle": "promo"},
+        )
+
+        self.assertRedirects(response, self.apunte.get_absolute_url())
+        reporte = Reporte.objects.get(reportante=self.otro)
+        self.assertEqual(reporte.elemento, Reporte.Elementos.APUNTE)
+        self.assertEqual(reporte.apunte, self.apunte)
+        self.assertIsNone(reporte.comentario)
+        self.assertEqual(reporte.estado, Reporte.Estados.PENDIENTE)
+
+    def test_no_permite_reportar_dos_veces_el_mismo_apunte(self):
+        self.client.force_login(self.otro)
+        url = reverse("reporte_nuevo", kwargs={"tipo": "apunte", "pk": self.apunte.pk})
+        self.client.post(url, {"motivo": Reporte.Motivos.SPAM})
+
+        self.client.post(url, {"motivo": Reporte.Motivos.OFENSIVO})
+
+        self.assertEqual(
+            Reporte.objects.filter(reportante=self.otro, apunte=self.apunte).count(),
+            1,
+        )
+
+    def test_reporte_de_comentario(self):
+        comentario = CalificacionComentario.objects.create(
+            apunte=self.apunte, usuario=self.user, puntuacion=5, comentario="ok"
+        )
+        self.client.force_login(self.otro)
+        self.client.post(
+            reverse(
+                "reporte_nuevo",
+                kwargs={"tipo": "comentario", "pk": comentario.pk},
+            ),
+            {"motivo": Reporte.Motivos.OFENSIVO},
+        )
+
+        reporte = Reporte.objects.get(reportante=self.otro)
+        self.assertEqual(reporte.elemento, Reporte.Elementos.COMENTARIO)
+        self.assertEqual(reporte.comentario, comentario)
+        self.assertIsNone(reporte.apunte)
+
+    def test_la_lista_muestra_solo_los_propios(self):
+        Reporte.objects.create(
+            elemento=Reporte.Elementos.APUNTE,
+            apunte=self.apunte,
+            reportante=self.otro,
+            motivo=Reporte.Motivos.SPAM,
+        )
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("reportes"))
+
+        self.assertEqual(len(response.context["reportes"]), 0)
+
+
+class PerfilPublicoTests(DatosDePruebaMixin, TestCase):
+    def test_visible_por_anonimo_con_sus_apuntes(self):
+        response = self.client.get(
+            reverse("perfil_publico", kwargs={"username": self.user.username})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Introducción a Django")
+
+    def test_no_muestra_apuntes_privados(self):
+        Apunte.objects.create(
+            titulo="Privado oculto",
+            descripcion="Desc",
+            archivo=archivo_pdf("priv.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+            es_publico=False,
+        )
+
+        response = self.client.get(
+            reverse("perfil_publico", kwargs={"username": self.user.username})
+        )
+
+        self.assertNotContains(response, "Privado oculto")
+
+    def test_usuario_inexistente_da_404(self):
+        response = self.client.get(
+            reverse("perfil_publico", kwargs={"username": "nadie"})
+        )
+        self.assertEqual(response.status_code, 404)
+
+
+class PreviewTests(DatosDePruebaMixin, TestCase):
+    def test_icono_segun_extension(self):
+        self.assertEqual(icono_para_extension("apunte.pdf"), "bi-file-earmark-pdf")
+        self.assertEqual(icono_para_extension("nota.docx"), "bi-file-earmark-word")
+        self.assertEqual(icono_para_extension("planilla.xlsx"), "bi-file-earmark-excel")
+        self.assertEqual(icono_para_extension("algo.zzz"), "bi-file-earmark")
+
+    def test_genera_preview_de_una_imagen(self):
+        apunte = Apunte.objects.create(
+            titulo="Con imagen",
+            descripcion="Desc",
+            archivo=archivo_png("foto.png"),
+            usuario=self.user,
+            materia=self.materia,
+        )
+
+        self.assertTrue(generar_preview(apunte))
+        apunte.save(update_fields=["preview_pdf"])
+        self.assertTrue(apunte.preview_pdf)
+        self.assertIsNotNone(preview_bytes(apunte))
+
+    def test_no_genera_preview_de_un_formato_sin_miniatura(self):
+        apunte = Apunte.objects.create(
+            titulo="Texto",
+            descripcion="Desc",
+            archivo=SimpleUploadedFile("notas.txt", b"hola", content_type="text/plain"),
+            usuario=self.user,
+            materia=self.materia,
+        )
+
+        self.assertFalse(generar_preview(apunte))
+        self.assertFalse(apunte.preview_pdf)
+
+
+class BusquedaAcademicaTests(SimpleTestCase):
+    """Normalizacion de resultados, sin tocar la red: se mockea _pedir."""
+
+    def test_normaliza_un_documento_de_openlibrary(self):
+        doc = {
+            "title": "Introduction to Algorithms",
+            "author_name": ["Cormen", "Leiserson", "Rivest", "Stein"],
+            "first_publish_year": 2009,
+            "key": "/works/OL123W",
+            "public_scan_b": True,
+            "ia": ["introalgorithms00corm"],
+        }
+
+        resultado = busqueda_academica._normalizar_openlibrary(doc)
+
+        self.assertEqual(resultado["titulo"], "Introduction to Algorithms")
+        self.assertEqual(resultado["autores"], "Cormen, Leiserson, Rivest et al.")
+        self.assertEqual(resultado["anio"], 2009)
+        self.assertEqual(resultado["doi_url"], "https://openlibrary.org/works/OL123W")
+        self.assertEqual(
+            resultado["pdf_url"], "https://archive.org/details/introalgorithms00corm"
+        )
+        self.assertEqual(resultado["fuente"], "OpenLibrary")
+
+    def test_openlibrary_sin_titulo_se_descarta(self):
+        self.assertIsNone(busqueda_academica._normalizar_openlibrary({"key": "/x"}))
+
+    def test_openlibrary_sin_escaneo_publico_no_ofrece_pdf(self):
+        resultado = busqueda_academica._normalizar_openlibrary(
+            {"title": "Prestable", "key": "/works/OL9W"}
+        )
+        self.assertEqual(resultado["pdf_url"], "")
+
+    def test_buscar_incluye_resultados_de_openlibrary(self):
+        def pedir_falso(url, cabeceras=None):
+            if "openlibrary.org" in url:
+                return {"docs": [{"title": "Libro", "key": "/works/OL1W"}]}
+            return {"results": []}
+
+        with mock.patch.object(busqueda_academica, "_pedir", side_effect=pedir_falso):
+            resultados = busqueda_academica.buscar("algoritmos")
+
+        self.assertTrue(any(r["fuente"] == "OpenLibrary" for r in resultados))
+
+    def test_buscar_sin_termino_no_consulta_nada(self):
+        with mock.patch.object(busqueda_academica, "_pedir") as pedir:
+            self.assertEqual(busqueda_academica.buscar("   "), [])
+        pedir.assert_not_called()
+
+
+class BuscarAcademicoViewTests(TestCase):
+    def test_devuelve_json_con_los_resultados(self):
+        with mock.patch(
+            "core.views.buscar_academico", return_value=[{"titulo": "x"}]
+        ):
+            response = self.client.get(reverse("buscar_academico"), {"q": "algo"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"resultados": [{"titulo": "x"}]})
+
+    def test_sin_termino_devuelve_lista_vacia(self):
+        response = self.client.get(reverse("buscar_academico"))
+
+        self.assertEqual(response.json(), {"resultados": []})
+
+
 class CargarDatosInicialesTests(TestCase):
-    def test_creates_materias_and_is_idempotent(self):
+    def test_carga_materias_carreras_y_enlaces_de_forma_idempotente(self):
         salida = StringIO()
 
         call_command("cargar_datos_iniciales", stdout=salida)
+
         self.assertGreater(Materia.objects.count(), 0)
-        self.assertIn("Materias cargadas", salida.getvalue())
+        self.assertIn("Enlaces materia-carrera cargados", salida.getvalue())
+        self.assertEqual(Carrera.objects.count(), 3)
+        self.assertGreater(MateriaEnCarrera.objects.count(), 0)
 
         # Correrlo de nuevo no debe duplicar nada.
-        total = Materia.objects.count()
+        total_materias = Materia.objects.count()
+        total_enlaces = MateriaEnCarrera.objects.count()
         call_command("cargar_datos_iniciales", stdout=StringIO())
 
-        self.assertEqual(Materia.objects.count(), total)
-        self.assertEqual(Profesor.objects.count(), 0)
+        self.assertEqual(Materia.objects.count(), total_materias)
+        self.assertEqual(MateriaEnCarrera.objects.count(), total_enlaces)
 
-    def test_updates_existing_materia_without_duplicating(self):
-        Materia.objects.create(nombre="Viejo", codigo="POO3", carrera="Analisis")
+    def test_actualiza_una_materia_existente_sin_duplicar(self):
+        Materia.objects.create(nombre="Viejo", codigo="POO3")
 
         call_command("cargar_datos_iniciales", stdout=StringIO())
 
         materia = Materia.objects.get(codigo="POO3")
         self.assertNotEqual(materia.nombre, "Viejo")
+        self.assertEqual(Materia.objects.filter(codigo="POO3").count(), 1)
+
+    def test_carga_las_tres_carreras_del_plan(self):
+        call_command("cargar_datos_iniciales", stdout=StringIO())
+
+        nombres = set(Carrera.objects.values_list("nombre", flat=True))
         self.assertEqual(
-            Materia.objects.filter(codigo="POO3").count(), 1
+            nombres, {CARRERA_LICENCIATURA, CARRERA_REDES, CARRERA_WEB}
         )
-
-    def test_profesores_are_optional(self):
-        call_command("cargar_datos_iniciales", "--con-profesores", stdout=StringIO())
-
-        self.assertGreater(Profesor.objects.count(), 0)
 
 
 class GenerarIconosTests(TestCase):
     def test_command_writes_all_icons(self):
-        import json
-        from pathlib import Path
-
-        from django.conf import settings
-
         iconos = Path(settings.STATICFILES_DIRS[0]) / "icons"
         for nombre in (
             "icon-192.png",
@@ -728,6 +1327,24 @@ class FiltroYoutubeTests(TestCase):
         self.assertEqual(self.render(None), "")
 
 
+class FiltrosArchivoTests(TestCase):
+    def render(self, texto):
+        plantilla = Template("{% load apuntes_extras %}" + texto)
+        return plantilla.render(Context({}))
+
+    def test_icono_archivo(self):
+        self.assertEqual(self.render("{{ 'a.pdf'|icono_archivo }}"), "bi-file-earmark-pdf")
+        self.assertEqual(self.render("{{ 'a.txt'|icono_archivo }}"), "bi-file-earmark-text")
+
+    def test_extension_archivo(self):
+        self.assertEqual(self.render("{{ 'Apunte.PDF'|extension_archivo }}"), "pdf")
+
+    def test_puede_previsualizar(self):
+        self.assertEqual(self.render("{{ 'a.pdf'|puede_previsualizar }}"), "True")
+        self.assertEqual(self.render("{{ 'a.png'|puede_previsualizar }}"), "True")
+        self.assertEqual(self.render("{{ 'a.docx'|puede_previsualizar }}"), "False")
+
+
 class ValidadorUrlYoutubeTests(DatosDePruebaMixin, TestCase):
     """El formulario solo acepta URLs de las que se puede sacar un video."""
 
@@ -738,6 +1355,7 @@ class ValidadorUrlYoutubeTests(DatosDePruebaMixin, TestCase):
             "descripcion": "Descripcion del apunte.",
             "materia": self.materia.pk,
             "url_youtube": url_youtube,
+            "es_publico": "on",
         }
 
     def construir(self, url_youtube):
@@ -801,5 +1419,3 @@ class AdminTests(TestCase):
         response = self.client.get(reverse("admin:core_apunte_changelist"))
 
         self.assertEqual(response.status_code, 302)
-
-

@@ -1,7 +1,17 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
-from .models import Apunte, CalificacionComentario, Materia, Profesor, UsuarioCustom
+from .models import (
+    Apunte,
+    ArchivoApunte,
+    CalificacionComentario,
+    Carrera,
+    Coleccion,
+    Materia,
+    MateriaEnCarrera,
+    Reporte,
+    UsuarioCustom,
+)
 from .validators import es_url_youtube
 
 
@@ -26,19 +36,34 @@ class UsuarioCustomAdmin(UserAdmin):
     search_fields = ("username", "email", "first_name", "last_name", "carrera")
 
 
+@admin.register(Carrera)
+class CarreraAdmin(admin.ModelAdmin):
+    list_display = ("nombre", "sigla", "orden")
+    search_fields = ("nombre", "sigla")
+    ordering = ("orden", "nombre")
+
+
+class MateriaEnCarreraInline(admin.TabularInline):
+    model = MateriaEnCarrera
+    extra = 0
+
+
 @admin.register(Materia)
 class MateriaAdmin(admin.ModelAdmin):
-    list_display = ("codigo", "nombre", "anio", "carrera")
-    list_filter = ("anio", "carrera")
+    list_display = ("codigo", "nombre", "carreras_listado")
+    list_filter = ("carreras", "carreras_en__anio")
     search_fields = ("codigo", "nombre")
-    ordering = ("anio", "nombre")
+    ordering = ("nombre",)
+    inlines = [MateriaEnCarreraInline]
+
+    @admin.display(description="Carreras")
+    def carreras_listado(self, obj):
+        return ", ".join(c.nombre for c in obj.carreras.all())
 
 
-@admin.register(Profesor)
-class ProfesorAdmin(admin.ModelAdmin):
-    list_display = ("apellido", "nombre")
-    search_fields = ("nombre", "apellido")
-    ordering = ("apellido", "nombre")
+class ArchivoApunteInline(admin.TabularInline):
+    model = ArchivoApunte
+    extra = 0
 
 
 @admin.register(Apunte)
@@ -47,21 +72,23 @@ class ApunteAdmin(admin.ModelAdmin):
         "titulo",
         "usuario",
         "materia",
-        "profesor",
+        "carrera",
+        "es_publico",
         "fecha_creacion",
         "tiene_archivo",
         "tiene_youtube",
     )
-    list_filter = ("materia__anio", "materia", "profesor", "fecha_creacion")
+    list_filter = ("es_publico", "carrera", "materia", "fecha_creacion")
     search_fields = ("titulo", "descripcion", "usuario__username", "materia__nombre")
-    autocomplete_fields = ("materia", "profesor")
+    autocomplete_fields = ("materia",)
     date_hierarchy = "fecha_creacion"
     readonly_fields = ("fecha_creacion",)
-    list_select_related = ("materia", "usuario", "profesor")
+    list_select_related = ("materia", "usuario", "carrera")
+    inlines = [ArchivoApunteInline]
 
-    @admin.display(boolean=True, description="PDF")
+    @admin.display(boolean=True, description="Archivo")
     def tiene_archivo(self, obj):
-        """Permite ver de un vistazo si el apunte tiene PDF subido."""
+        """Permite ver de un vistazo si el apunte tiene archivo subido."""
         return bool(obj.archivo)
 
     @admin.display(boolean=True, description="Video")
@@ -77,3 +104,38 @@ class CalificacionComentarioAdmin(admin.ModelAdmin):
     autocomplete_fields = ("apunte",)
     search_fields = ("apunte__titulo", "usuario__username", "comentario")
     list_select_related = ("apunte", "usuario")
+
+
+@admin.register(Coleccion)
+class ColeccionAdmin(admin.ModelAdmin):
+    list_display = ("titulo", "usuario", "es_publico", "cantidad_apuntes", "fecha_creacion")
+    list_filter = ("es_publico", "fecha_creacion")
+    search_fields = ("titulo", "descripcion", "usuario__username")
+    filter_horizontal = ("apuntes",)
+    list_select_related = ("usuario",)
+
+    @admin.display(description="Apuntes")
+    def cantidad_apuntes(self, obj):
+        return obj.apuntes.count()
+
+
+@admin.register(Reporte)
+class ReporteAdmin(admin.ModelAdmin):
+    list_display = ("elemento", "motivo", "reportante", "estado", "fecha")
+    list_filter = ("estado", "motivo", "elemento", "fecha")
+    search_fields = (
+        "detalle",
+        "reportante__username",
+        "apunte__titulo",
+        "comentario__comentario",
+    )
+    list_select_related = ("reportante", "apunte", "comentario")
+    actions = ("marcar_revisado", "marcar_descartado")
+
+    @admin.action(description="Marcar seleccionados como Revisado")
+    def marcar_revisado(self, request, queryset):
+        queryset.update(estado=Reporte.Estados.REVISADO)
+
+    @admin.action(description="Marcar seleccionados como Descartado")
+    def marcar_descartado(self, request, queryset):
+        queryset.update(estado=Reporte.Estados.DESCARTADO)

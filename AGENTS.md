@@ -1,6 +1,6 @@
 ﻿# AGENTS.md
 
-Plataforma académica para compartir apuntes (PDF) — TP2 de POO III. Django 5.2, SQLite, sin frontend build.
+Plataforma académica para compartir apuntes (PDF y otros formatos) — TP2 de POO III. Django 5.2, SQLite, sin frontend build.
 
 ## Comandos
 
@@ -13,7 +13,7 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vía de arranque del 
 ```
 
 - Preferí el intérprete del venv explícitamente (`.venv\Scripts\python.exe`) en vez de asumir un `python` global.
-- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 107 tests, ~120 s.
+- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 107 tests, ~180 s.
   Un solo test: `.\.venv\Scripts\python.exe manage.py test core.tests.PlataformaViewsTests.test_home_lists_notes_and_searches_by_subject`
 - Antes de dar por terminado: `manage.py check` + `manage.py test`.
 - Con `DJANGO_DEBUG=0` y una `DJANGO_SECRET_KEY` real, `manage.py check --deploy` sale limpio.
@@ -25,7 +25,8 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vía de arranque del 
 
 - `config/` — settings y URLs raíz. `config/urls.py` sirve media solo con `DEBUG=True`.
 - `core/` — la única app. `models.py`, `views.py`, `forms.py`, `urls.py`, `admin.py`, `validators.py`,
-  `templatetags/apuntes_extras.py`, `management/commands/` (`cargar_datos_iniciales`, `generar_iconos`).
+  `previews.py`, `busqueda_academica.py`, `templatetags/apuntes_extras.py`,
+  `management/commands/` (`cargar_datos_iniciales`, `generar_iconos`, `generar_previews`).
 - `templates/` y `static/` — **en la raíz del proyecto, no dentro de `core/`** (`TEMPLATES["DIRS"]` y `STATICFILES_DIRS`).
   Bootstrap 5.3.3 + Bootstrap Icons vía CDN, no hay npm. Lo propio: `static/css/app.css`, `static/js/app.js`.
 - `db.sqlite3`, `media/` y `staticfiles/` están gitignored; no los commitees.
@@ -57,10 +58,11 @@ La barra delega su estilo en `static/css/app.css`, no en clases Bootstrap suelta
 ## Acceso al contenido (Punto de negocio)
 
 El listado (`home`) y el detalle (`apunte_detail`) son **públicos**: los anónimos ven título, materia,
-código, profesor, autor, fecha y un extracto. Lo que exige sesión se decide en
+carrera, año, autor, fecha y un extracto. Lo que exige sesión se decide en
 `templates/apunte_detail.html` con un `{% if user.is_authenticated %}`:
 
-- Autenticado: descripción completa, embed de YouTube (vía `youtube_embed`) y botón "Descargar PDF".
+- Autenticado: descripción completa, embed de YouTube (vía `youtube_embed`), botón "Descargar archivo" y
+  la lista de archivos adjuntos.
 - Anónimo: `{{ apunte.descripcion|truncatewords:40|linebreaks }}`, la tarjeta `.au-gate` con el CTA, y
   links a `{% url 'login' %}?next={{ request.path }}` y `{% url 'registro' %}`.
 
@@ -70,9 +72,77 @@ por diseño, el bloqueo es de contenido, no de vista. `ApunteCreateView` sí lle
 (anónimo → `302` a `/login/?next=/apuntes/nuevo/`, cubierto por `test_upload_requires_authentication`).
 El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 
+## Visibilidad de los apuntes (público / privado)
+
+- `Apunte.es_publico` (default `True`). Privado = solo lo ve el autor (y `is_staff`). El filtro central es
+  `_apuntes_visibles(queryset, user)` en `core/views.py`: `Q(es_publico=True) | Q(usuario=user)` con sesión,
+  `es_publico=True` sin sesión.
+- `Apunte.es_visible_para(user)` (`core/models.py:191`) es la versión de un solo objeto; la usan
+  `ApuntePreviewView` y las vistas de archivo.
+- Un apunte privado de un tercero responde **404** (no 403) en detalle, preview y descarga: se comporta como
+  inexistente.
+- `Apunte.carrera` (FK opcional) define el año mostrado (`Apunte.anio_mostrado`); el filtro del listado
+  (`FiltrosApuntesMixin`) es por **materia + año + carrera** con un botón "Limpiar filtros".
+
+## Colecciones
+
+- `Coleccion` = agrupación de apuntes de un usuario, con `es_publico` propio. M2M `apuntes`
+  (`related_name="colecciones"`).
+- `ColeccionListView` (`/colecciones/`) muestra **solo las del usuario en sesión**; `ColeccionDetailView` es
+  público si `es_publico`, y una colección privada ajena da 404. `Coleccion.apuntes_visibles` filtra los
+  apuntes privados cuando la colección es pública.
+- `ColeccionAlternarApunteView` (`POST`, `/colecciones/<pk>/apuntes/<apunte_pk>/`) agrega/quita el apunte
+  desde el detalle del apunte. `ColeccionUpdateView`/`ColeccionDeleteView` verifican dueño.
+- En `apunte_detail.html` la sección "Mis colecciones" trae un form POST por colección; el `ya_lo_tiene`
+  sale de un `annotate(Count("apuntes", filter=Q(apuntes__pk=apunte.pk)))` en la vista.
+
+## Reportes
+
+- `Reporte` apunta a un `apunte` **XOR** un `comentario` (CheckConstraint `reporte_apunta_a_un_solo_objeto`);
+  `elemento` distingue apunte/video/comentario. El "video" es un reporte del apunte con `elemento="video"`.
+- `ReporteCreateView` (`/reportes/<tipo>/<pk>/nuevo/`) exige sesión y solo reporta contenido visible (usa
+  `_apuntes_visibles`). Un reporte pendiente duplicado del mismo usuario no se recrea.
+- `ReporteListView` (`/reportes/`) muestra solo los reportes del usuario en sesión. La revisión (`estado`)
+  es **solo por admin**.
+
+## Archivos adjuntos
+
+- `ArchivoApunte` = archivo extra de un apunte (`related_name="archivos_adicionales"`), con `titulo_archivo`
+  y `orden`.
+- Se cargan con un `inlineformset_factory` (`ArchivoFormSet`) en `ApunteCreateView`/`ApunteUpdateView` vía
+  `ConArchivosFormSetMixin`. En el POST el formset se ignora si falta `archivos-TOTAL_FORMS`.
+- `_guardar_archivos` **debe** llamar `formset.save(commit=False)` antes de iterar `formset.deleted_objects`:
+  `deleted_objects` no existe hasta ese save.
+- Multi-formato: `.pdf, .txt, .csv, .pptx, .docx, .xlsx, .png, .jpg, .jpeg`. Las imágenes se previsualizan
+  con Pillow; el resto muestra un ícono (`icono_archivo`). Tipos que el navegador no puede embeber van como
+  descarga.
+
+## Búsqueda bibliográfica externa
+
+- `core/busqueda_academica.py`: OpenAlex (primera lista), CORE (segunda; cae a OpenAlex con
+  `has_fulltext:true` si falta `CORE_API_KEY`) y OpenLibrary (libros). Todo fail-soft con `logger.warning`:
+  una fuente caída no rompe la búsqueda.
+- OpenLibrary usa `openlibrary.org/search.json`; los links salen de `/works/...` y el PDF de Internet
+  Archive solo si `public_scan_b`.
+- Contrato de cada resultado: `titulo / autores / anio / doi_url / pdf_url / fuente`.
+  `BuscarAcademicoView` (`/api/buscar-academico/`, pública, name `buscar_academico`) devuelve JSON y el JS
+  del modal lo renderiza.
+
+## Accesibilidad visual (daltonismo / contraste)
+
+- Selector `#filtro-daltonismo` en el footer de `base.html` con valores
+  `normal/protanopia/deuteranopia/tritanopia/contraste`.
+- `static/js/app.js` aplica la clase `au-vision-<valor>` al `<html>` y persiste en
+  `localStorage["accesibilidad"]`; un script inline en el `<head>` la aplica **antes** del primer paint para
+  evitar el flash.
+- `static/css/app.css` define `html.au-vision-{protanopia,deuteranopia,tritanopia,contraste}`; los tres
+  primeros usan los filtros SVG `#au-protanopia`/`#au-deuteranopia`/`#au-tritanopia` definidos en `base.html`.
+- `AccesibilidadTests` asserta el selector, las clases CSS y el JS. Si agregás un valor, sumalo en los tres
+  lugares.
+
 ## Datos iniciales
 
-- `Apunte.materia` es obligatorio y solo se creaba desde el admin: sin materias **no se puede publicar nada**. `cargar_datos_iniciales` lo resuelve con `update_or_create`, es **idempotente** (reejecutable sin duplicar). Editá la lista `MATERIAS` en `core/management/commands/cargar_datos_iniciales.py` para adaptarla a la carrera; `--con-profesores` agrega profesores de ejemplo.
+- `Apunte.materia` es obligatorio y solo se creaba desde el admin: sin materias **no se puede publicar nada**. `cargar_datos_iniciales` lo resuelve con `update_or_create`, es **idempotente** (reejecutable sin duplicar). La lista `PLAN` (`core/management/commands/cargar_datos_iniciales.py`) declara las materias por carrera, con su año en cada una; `CARRERAS` declara las 3 carreras. Correlo tras `migrate`.
 - `db.sqlite3` está gitignored: un clone nuevo arranca sin datos. Corré `migrate` + `cargar_datos_iniciales` + `createsuperuser`.
 
 ## PWA (instalable en el celular)
@@ -91,7 +161,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - **El tiempo en milisegundos vive solo en el JS**: `MS_POPUP` se pasa al CSS como `--au-toast-duracion` para que la barra y el auto-cierre no se desincronicen.
 - El `preventDefault()` en `beforeinstallprompt` es **obligatorio**: sin él el navegador muestra su propio minibanner y el botón nunca dispara.
 - `ocultar()` corre cuando `display-mode: standalone` o con el evento `appinstalled`.
-- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, y que `CACHE_VERSION` sea `"v3"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
+- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, y que `CACHE_VERSION` sea `"v5"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
 - **La PWA web es suficiente** para el alcance del TP: instalable desde Chrome (Android) y Safari (iOS) sin
   build ni tienda. Si algún día se pide un `.apk`, es un paso aparte con Bubblewrap/TWA y **requiere un
   dominio HTTPS público** para que Google valide el asset link; no se puede empaquetar apuntando a
@@ -105,11 +175,11 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - La conversión de URL de YouTube a embed vive en el filtro `youtube_embed` de `core/templatetags/apuntes_extras.py`, no en las vistas.
 - `settings.py` lee `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_LOG_LEVEL` y `DJANGO_SECURE_PROXY_HEADER` del entorno. No hay `.env` automático: exportá las variables (ver `.env.example`). Con `DEBUG=0` se activan `SECURE_SSL_REDIRECT`, cookies seguras y HSTS.
 - `SECURE_PROXY_SSL_HEADER` es indispensable detrás de nginx/Cloudflare: sin él, `SECURE_SSL_REDIRECT` genera un loop de redirecciones.
-- **En producción `media/` NO se sirve**: `config/urls.py` solo lo expone con `DEBUG=True`, así que el botón "Descargar PDF" da 404. Hay que servir `/media/` y `/static/` desde el servidor web (nginx). Alternativa: agregar WhiteNoise.
+- **En producción `media/` NO se sirve**: `config/urls.py` solo lo expone con `DEBUG=True`, así que el botón "Descargar archivo" da 404. Hay que servir `/media/` y `/static/` desde el servidor web (nginx). Alternativa: agregar WhiteNoise.
 - **El bloqueo del PDF ya no es solo de template**: `ApunteArchivoView` es el gating real (`LoginRequiredMixin` + `FileResponse`). Lo que sigue abierto es la ruta cruda: con `DEBUG=True`, `config/urls.py` sirve `/media/apuntes_pdf/...` a cualquiera que la conozca. Para que se sostenga en producción, serví `/media/` con `auth_request` o almacenamiento privado + URLs firmadas.
 - El service worker cachea navegaciones network-first, así que una página de detalle cacheadaoffline puede mostrarse sin el botón de descarga. Es un caso borde aceptado; si molesta, excluí `/apuntes/` de `CACHE_NAVEGACION` en `static/js/sw.js` y bumpeá `CACHE_VERSION`.
 - Con `DEBUG=True` Django muestra su 404 técnica y **ignora `templates/404.html`**. Para revisar el 404 real probalo con `DEBUG=False`.
-- `Apunte.archivo` solo acepta `.pdf` y hasta 10 MB (`core/validators.py`, `TAMANIO_MAXIMO_PDF`). `apuntes_publicados`, `apuntes`, `calificaciones` son los `related_name` de los FKs. `related_name` solapado = `ImproperlyConfigured` al arrancar.
+- `Apunte.archivo` acepta PDF y otros formatos (`.pdf, .txt, .csv, .pptx, .docx, .xlsx, .png, .jpg, .jpeg`) hasta 10 MB (`core/validators.py`, `TAMANIO_MAXIMO_ARCHIVO`; `TAMANIO_MAXIMO_PDF` queda como alias). `apuntes_publicados`, `apuntes`, `calificaciones` son los `related_name` de los FKs. `related_name` solapado = `ImproperlyConfigured` al arrancar.
 - `ALLOWED_HOSTS` incluye `testserver` por default porque los tests lo necesitan como header.
 - **El proyecto vive dentro de OneDrive y SQLite sincronizado por OneDrive se puede corromper.** Si `check` falla con "database is locked" o `integrity_check` no da `ok`, mové el repo fuera de OneDrive o el `db.sqlite3` a otra carpeta.
 - El runner de tests corre con `DEBUG=False`, así que **no** sirve `media/`: un test que GETee `apunte.archivo.url` necesita `override_settings(DEBUG=True)` y debe leer `streaming_content`, no `content`.
@@ -118,7 +188,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 
 - La suite aísla el filesystem: `DatosDePruebaMixin` (en `core/tests.py`) levanta un `MEDIA_ROOT` temporal por clase con `override_settings`. Ningún test escribe en `media/` real — mantenelo así si agregás tests.
 - No borres archivos de `media/` con `assert` sobre rutas: usá `SimpleUploadedFile` y el `MEDIA_ROOT` temporal.
-- Tests del gating (en `PlataformaViewsTests`): `test_anonimo_ve_la_lista_de_apuntes`, `test_anonimo_ve_el_detalle_sin_el_contenido_bloqueado` (asserta `assertNotContains` de `/media/`, `<iframe`, "Descargar PDF"), `test_anonimo_solo_ve_un_extracto_de_la_descripcion`, `test_autenticado_ve_el_detalle_con_la_descarga_habilitada`, `test_autenticado_ve_el_video_embebido`.
+- Tests del gating (en `PlataformaViewsTests`): `test_anonimo_ve_la_lista_de_apuntes`, `test_anonimo_ve_el_detalle_sin_el_contenido_bloqueado` (asserta `assertNotContains` de `apunte.archivo.url`, `<iframe`, `youtube-nocookie.com`, y `assertContains` de "Descargar archivo"), `test_anonimo_solo_ve_un_extracto_de_la_descripcion`, `test_autenticado_ve_el_detalle_con_la_descarga_habilitada`, `test_autenticado_ve_el_video_embebido`.
 - Tests del acceso (en `PlataformaViewsTests`): `test_login_creates_session_and_honors_next`, `test_login_with_wrong_password_does_not_open_session`, `test_login_page_disables_native_validation`, `test_registration_password_labels_stay_spanish_with_errors`, `test_form_fields_expose_the_ids_aria_describedby_points_to`. El del login faltaba: sin él los dos bugs de arriba entraron sin que nada los delatara.
 - `test_detail_embeds_supported_youtube_url_and_offers_download` **requiere `force_login`**: asserts del embed + descarga, y el embed ya no se renderiza para anónimos.
 - Ojo con `assertContains(response, "Iniciar sesión")`: el template usa el carácter real, no `&oacute;`. Con entidades HTML el assert falla aunque el texto se vea bien en el navegador.
@@ -136,12 +206,15 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - Los `__pycache__/*.pyc` estuvieron trackeados por un commit roto; ya se des-trackearon. No los vuelvas a agregar: ensucian el diff con binarios y rompen las herramientas que parsean el repo.
 - `core.autocrlf=true` con `core.safecrlf=false`: sin esto, `git add` escupe `LF will be replaced by CRLF` y, si `safecrlf` estuviera en `true`, aborta el commit con `fatal: CRLF would be replaced by LF`.
 
-## Plan de estudios (51 materias)
+## Plan de estudios (carreras y materias)
 
-- `Materia.anio` es `PositiveSmallIntegerField` con `Materia.ANIOS` (1..5). La lista vive en
-  `MATERIAS` de `core/management/commands/cargar_datos_iniciales.py` como tuplas `(codigo, nombre, anio)`.
-  Cambiala ahí y corre `manage.py cargar_datos_iniciales`.
-- **Reutilizá los códigos que ya existen** (`ALG`, `POO1/2/3`, `BD`, `BD2`, `SO`, `ANALISIS`, `REDES`) en vez de
+- `Materia` tiene una M2M `carreras` a través de `MateriaEnCarrera(anio)`: el mismo código puede estar en
+  varias carreras con distinto año (ej. `PR` en 1, 2 y 2). `Materia.anio_referencia` guarda el año canónico
+  (usado para ordenar el select) y `Materia.anio_en_carrera(carrera)` devuelve el año específico o `None`.
+  `Carrera` son 3: Licenciatura (51 materias), Redes (25) y Web (26).
+- Las listas viven en `core/management/commands/cargar_datos_iniciales.py` (`CARRERAS` + `PLAN`, con
+  `(codigo, nombre, anio)` por carrera). Cambialas ahí y corré `manage.py cargar_datos_iniciales`.
+- **Reutilizá los códigos que ya existen** (`ALG`, `POO1/2/3`, `BD`, `BD2`, `SO`, `ANALISIS`, `REDES`, ...) en vez de
   crear otros: el comando usa `update_or_create` con el código como clave, así que renombrar un código
   huérfano el apunte que lo apunta.
 - `--limpiar` borra solo las materias fuera de la lista **con 0 apuntes** y avisa por stdout las que tienen
@@ -149,6 +222,8 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - El select de `ApunteForm` arma los optgroups **en `__init__`** leyendo el queryset: `choices` se
   sobreescribe con `[(etiqueta_año, [(pk, nombre), ...]), ...]`. El `label_from_instance` ya no alcanza
   para grouping, y poner el año en cada opción es redundante con el encabezado del grupo.
+- El **año mostrado** de un apunte sale de `Apunte.anio_mostrado`: el año de la materia en la carrera del
+  apunte, con fallback a `Materia.anio_referencia` si no hay carrera (ver `core/models.py:187`).
 
 ## Preview del PDF
 
@@ -168,28 +243,16 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
   un archivo cualquiera: `apunte.archivo.path` levanta `ValueError` si el `FieldFile` no tiene nombre.
 - Para los apuntes ya cargados: `manage.py generar_previews` (idempotente, `--rehacer` regenera).
 
-## Resumen del video
-
-- oEmbed (`core/youtube.py`) devuelve **solo título y canal**: no hay transcripción ni descripción. El
-  resumen combina `titulo_video` + la descripción del autor (`resumenes.analizar_video`).
-- **Descartado a propósito**: YouTube Data API (necesita key y cuota), `youtube-transcript-api` (429 desde
-  IPs de datacenter) y scraping de `/watch` (también 429). No los reintentes sin confirmar.
-- `Apunte.titulo_video` / `canal_video` se llenan al publicar y, si faltan, cuando el autor genera el
-  resumen. Los tests **mockean `urllib.request.urlopen`**: la suite no toca la red.
-- `titulos_importantes()` descarta los trozos que solo marcan la parte del video ("parte 2", "Tema 4") con
-  `_nombra_un_tema`. Ojo: "parte 2 de herencia" **sí** se conserva, porque "herencia" nombra algo.
-- El resumen es **público**; el botón de generar sigue siendo del autor (`ApunteResumenView`).
-
-## Gating del PDF y del video
+## Gating de los archivos y del video
 
 - El listado y el detalle son públicos. Lo bloqueado es **contenido**, y se decide en el template.
-- El botón "Descargar PDF" **sí aparece para el anónimo, deshabilitado**, con `aria-describedby` apuntando
+- El botón "Descargar archivo" **sí aparece para el anónimo, deshabilitado**, con `aria-describedby` apuntando
   al texto "Requiere iniciar sesión". Es una decisión de producto: el visitante tiene que ver que el apunte
   es descargable y que le falta iniciar sesión. Lo que no puede ver es la URL.
-- El PDF completo ya **no** se enlaza a `{{ apunte.archivo.url }}`: pasa por `ApunteArchivoView`
-  (`LoginRequiredMixin` + `FileResponse`). Los asserts de `test_anonimo_ve_el_detalle_sin_el_contenido_bloqueado`
-  y `test_autenticado_ve_el_detalle_con_la_descarga_habilitada` assertan las dos cosas: el botón visible y
-  la URL ausente.
+- El archivo principal ya **no** se enlaza a `{{ apunte.archivo.url }}`: pasa por `ApunteArchivoView`
+  (`LoginRequiredMixin` + `FileResponse`, name `apunte_descargar`). El visor embebido es
+  `ApunteArchivoVisorView` (`apunte_visor`); los archivos adicionales usan `ArchivoAdjuntoView` /
+  `ArchivoAdjuntoVisorView` (`archivo_descargar` / `archivo_visor`). Todos exigen sesión.
 - En desarrollo `config/urls.py` sigue sirviendo `MEDIA_URL` con `DEBUG=True`, así que `/media/apuntes_pdf/...`
   es un GET servible si alguien conoce la ruta. Para que el bloqueo se sostenga en producción, serví
   `/media/` con `auth_request` o con almacenamiento privado + URLs firmadas.
@@ -212,16 +275,14 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 
 ## Pendiente (no es bug)
 
-- `Profesor` se usa como select opcional en `ApunteForm` y como filtro del listado, pero no hay UI para crear ni editar profesores: solo se cargan desde el admin o con `cargar_datos_iniciales --con-profesores`.
 - `resumen_funcionalidades.pdf` está desactualizado.
 - **`CORE_API_KEY` no configurada**: `core/busqueda_academica.py` usa OpenAlex como fuente principal y, sin key, la segunda búsqueda cae a OpenAlex con `filter=has_fulltext:true` + un `logger.warning` único. Al obtener la key en https://core.ac.uk/services/api, exportar `CORE_API_KEY` en el entorno y el código la usará automáticamente.
 
 ## Trampas de las features agregadas (leelas antes de tocar esto)
 
-- **`EsAutorMixin` necesita `get_test_func`.** `UserPassesTestMixin` busca un metodo llamado `test_<NombreDeLaClaSE>`; como el mixin se llama `EsAutorMixin`, un `test_es_autor` no se encuentra solo y `get_test_func` levanta `NotImplementedError` en **todas** las vistas de autor (editar, borrar, resumen). Devolver `return self.test_es_autor` a mano.
+- **`EsAutorMixin` necesita `get_test_func`.** `UserPassesTestMixin` busca un metodo llamado `test_<NombreDeLaClaSE>`; como el mixin se llama `EsAutorMixin`, un `test_es_autor` no se encuentra solo y `get_test_func` levanta `NotImplementedError` en **todas** las vistas de autor (editar, borrar). Devolver `return self.test_es_autor` a mano.
 - **`{% if n <= promedio %}` no funciona en un template.** `n` sale de iterar `"12345"` (un caracter) y `promedio` es un float: la comparacion nunca se cumple y todas las estrellas salen vacias. `_estrellas()` en `core/views.py` devuelve los indices llenos y el template usa `{% if n in estrellas_promedio %}`.
 - **`{{ promedio }}` sale como `3,5` en `es-ar`.** Si un test o un CSV necesita el punto decimal, `{{ promedio|unlocalize }}` con `{% load l10n %}`.
-- **No se puede pasar una cadena con comillas a un filtro de template:** `{{ apunte.palabras_clave.split:"," }}` es `TemplateSyntaxError`. El split se hace en `ApunteDetailView.get_context_data` y llega como `palabras_clave_lista`. Lo mismo con `titulos_importantes_lista`, que se calcula ahí con `resumenes.titulos_importantes()` en vez de releer el resumen ya formateado.
 - **`CORRIENDO_TESTS` se evalúa en `settings.py` al importar**, no en cada acceso a `settings`. Un `override_settings(DEBUG=False)` en un test NO cambia `SECURE_SSL_REDIRECT`: el valor ya quedó calculado con `sys.argv` de la invocación. `EntornoDeTestsTests` arranca subprocesos con `DJANGO_DEBUG=0` y `sys.argv` parcheado justamente para medir lo que ve el CI.
 - **`preview_pdf` es un `ImageField` sobre un PNG generado, no un upload.** Por eso en los tests hay que escribir un PDF válido a mano (`_escribir_pdf_valido`) para probar el camino feliz: el `PDF` constante de la suite es un texto cualquiera y `generar_preview` devuelve `False` a propósito.
 - **`BootstrapFormMixin` consulta `self.errors` dentro de su `__init__`.** Eso dispara `full_clean()` -> `clean()` de tu form **antes** de que termines el `__init__`. Si tu `clean()` usa un atributo propio, asignalo antes de llamar a `super().__init__()` o el atributo todavia no existe.

@@ -2,7 +2,16 @@ from django import forms
 from django.contrib.auth import forms as auth_forms
 from django.core.exceptions import ValidationError
 
-from .models import Apunte, CalificacionComentario, Materia, UsuarioCustom
+from .models import (
+    Apunte,
+    ArchivoApunte,
+    CalificacionComentario,
+    Carrera,
+    Coleccion,
+    Materia,
+    Reporte,
+    UsuarioCustom,
+)
 
 
 class BootstrapFormMixin:
@@ -60,7 +69,7 @@ class RegistroForm(BootstrapFormMixin, auth_forms.UserCreationForm):
         widget=forms.TextInput(attrs={"autocomplete": "family-name"}),
     )
     email = forms.EmailField(
-        label="Email", required=False,
+        label="Email", required=True,
         widget=forms.EmailInput(attrs={"autocomplete": "email"}),
     )
 
@@ -74,11 +83,27 @@ class RegistroForm(BootstrapFormMixin, auth_forms.UserCreationForm):
         # La carrera sale de las 3 opciones de la UNO y es obligatoria.
         self.fields["carrera"].required = True
 
+    def clean_email(self):
+        # Se valida en el form y no con unique=True en el modelo: hay usuarios
+        # viejos con email vacio que romperian la migracion.
+        email = self.cleaned_data["email"].strip()
+        if UsuarioCustom.objects.filter(email__iexact=email).exists():
+            raise ValidationError("Ya existe una cuenta registrada con este email.")
+        return email
+
 
 class ApunteForm(BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = Apunte
-        fields = ("titulo", "descripcion", "archivo", "materia", "url_youtube", "profesor")
+        fields = (
+            "titulo",
+            "descripcion",
+            "archivo",
+            "materia",
+            "carrera",
+            "url_youtube",
+            "es_publico",
+        )
         widgets = {
             "titulo": forms.TextInput(attrs={"placeholder": "Ej. Guia de parcial de POO III"}),
             "descripcion": forms.Textarea(
@@ -89,31 +114,52 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
                     "placeholder": "https://www.youtube.com/watch?v=... o https://youtu.be/..."
                 }
             ),
-            "archivo": forms.FileInput(attrs={"accept": "application/pdf"}),
+            "archivo": forms.FileInput(attrs={"accept": ".pdf,.txt,.csv,.pptx,.docx,.xlsx,.png,.jpg,.jpeg"}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["materia"].queryset = self.fields["materia"].queryset.order_by(
-            "anio", "nombre"
+            "nombre"
         )
-        # Optgroups por año. El choices del modelo viene en (valor, etiqueta)
-        # plano, así que se agrupa acá para que el select muestre "1.º año",
-        # "2.º año", etc. La etiqueta de cada opción es solo el nombre: el año
-        # ya está en el encabezado del grupo.
+        self.fields["carrera"].queryset = Carrera.objects.all()
+        self.fields["carrera"].empty_label = "Sin carrera especifica"
+        self.fields["es_publico"].label = "Apunte publico"
+        self.fields["es_publico"].help_text = (
+            "Desmarcalo para que solo vos puedas verlo."
+        )
+        # Optgroups por año. La materia ya no guarda un año propio: el año de
+        # referencia sale de sus carreras. El anio del encabezado es el de la
+        # Licenciatura, o el menor si la materia no pertenece a esa carrera.
         grupos = {}
-        for materia in self.fields["materia"].queryset:
-            grupos.setdefault(materia.anio, []).append(
-                (materia.pk, materia.nombre_para_filtro)
-            )
+        for materia in self.fields["materia"].queryset.prefetch_related(
+            "carreras_en__carrera"
+        ):
+            anio = materia.anio_referencia
+            grupos.setdefault(anio, []).append((materia.pk, materia.nombre))
         etiqueta_anio = dict(Materia.ANIOS)
         self.fields["materia"].choices = [
-            (etiqueta_anio.get(anio, str(anio)), opciones)
-            for anio, opciones in sorted(grupos.items())
+            (etiqueta_anio.get(anio, "Sin año asignado"), opciones)
+            for anio, opciones in sorted(
+                grupos.items(), key=lambda par: (par[0] is None, par[0])
+            )
         ]
-        self.fields["profesor"].queryset = self.fields["profesor"].queryset.order_by(
-            "apellido", "nombre"
-        )
+
+
+class ArchivoApunteForm(BootstrapFormMixin, forms.ModelForm):
+    """Formulario de la formset de archivos extra de un apunte."""
+
+    class Meta:
+        model = ArchivoApunte
+        fields = ("titulo_archivo", "archivo")
+        widgets = {
+            "titulo_archivo": forms.TextInput(
+                attrs={"placeholder": "Ej. Practica 1, Parte 2, Teoria"}
+            ),
+            "archivo": forms.FileInput(
+                attrs={"accept": ".pdf,.txt,.csv,.pptx,.docx,.xlsx,.png,.jpg,.jpeg"}
+            ),
+        }
 
 
 class ApunteEditForm(ApunteForm):
@@ -196,3 +242,47 @@ class PerfilForm(BootstrapFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         # La carrera es obligatoria tambien al editar el perfil.
         self.fields["carrera"].required = True
+
+
+class ColeccionForm(BootstrapFormMixin, forms.ModelForm):
+    """Alta y edicion de una coleccion de apuntes propia."""
+
+    class Meta:
+        model = Coleccion
+        fields = ("titulo", "descripcion", "es_publico")
+        widgets = {
+            "titulo": forms.TextInput(attrs={"placeholder": "Ej. Finales de POO III"}),
+            "descripcion": forms.Textarea(
+                attrs={"rows": 3, "placeholder": "De qué trata la colección (opcional)."}
+            ),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["es_publico"].label = "Colección pública"
+        self.fields["es_publico"].help_text = (
+            "Desmarcalo para que solo vos puedas verla."
+        )
+
+
+class ReporteForm(BootstrapFormMixin, forms.ModelForm):
+    """Formulario de reporte de contenido inapropiado.
+
+    El elemento y el objeto reportado (apunte/comentario) los fija la vista; el
+    usuario solo elige el motivo y deja un detalle opcional.
+    """
+
+    class Meta:
+        model = Reporte
+        fields = ("motivo", "detalle")
+        widgets = {
+            "detalle": forms.Textarea(
+                attrs={"rows": 3, "placeholder": "Opcional: contá por qué lo reportás."}
+            ),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["motivo"].empty_label = "Elegí un motivo"
+        self.fields["motivo"].required = True
+        self.fields["detalle"].label = "Detalle"

@@ -22,6 +22,45 @@ urlpatterns = [
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
     path("perfil/", views.PerfilView.as_view(), name="perfil"),
     path("perfil/editar/", views.PerfilEditView.as_view(), name="perfil_editar"),
+    path(
+        "perfiles/<str:username>/",
+        views.PerfilPublicoView.as_view(),
+        name="perfil_publico",
+    ),
+    # Colecciones de apuntes.
+    path("colecciones/", views.ColeccionListView.as_view(), name="colecciones"),
+    path(
+        "colecciones/nueva/",
+        views.ColeccionCreateView.as_view(),
+        name="coleccion_nueva",
+    ),
+    path(
+        "colecciones/<int:pk>/",
+        views.ColeccionDetailView.as_view(),
+        name="coleccion_detail",
+    ),
+    path(
+        "colecciones/<int:pk>/editar/",
+        views.ColeccionUpdateView.as_view(),
+        name="coleccion_editar",
+    ),
+    path(
+        "colecciones/<int:pk>/borrar/",
+        views.ColeccionDeleteView.as_view(),
+        name="coleccion_borrar",
+    ),
+    path(
+        "colecciones/<int:pk>/apuntes/<int:apunte_pk>/",
+        views.ColeccionAlternarApunteView.as_view(),
+        name="coleccion_alternar_apunte",
+    ),
+    # Reportes de contenido.
+    path("reportes/", views.ReporteListView.as_view(), name="reportes"),
+    path(
+        "reportes/<str:tipo>/<int:pk>/nuevo/",
+        views.ReporteCreateView.as_view(),
+        name="reporte_nuevo",
+    ),
     path("apuntes/nuevo/", views.ApunteCreateView.as_view(), name="apunte_nuevo"),
     path("mis-apuntes/", views.MisApuntesListView.as_view(), name="mis_apuntes"),
     path(
@@ -50,6 +89,23 @@ urlpatterns = [
         "apuntes/<int:pk>/descargar/",
         views.ApunteArchivoView.as_view(),
         name="apunte_descargar",
+    ),
+    # Visor embebido del archivo principal (estilo Drive). Exige sesion.
+    path(
+        "apuntes/<int:pk>/visor/",
+        views.ApunteArchivoVisorView.as_view(),
+        name="apunte_visor",
+    ),
+    # Archivos adicionales de un apunte (descarga y visor). Exigen sesion.
+    path(
+        "archivos/<int:pk>/descargar/",
+        views.ArchivoAdjuntoView.as_view(),
+        name="archivo_descargar",
+    ),
+    path(
+        "archivos/<int:pk>/visor/",
+        views.ArchivoAdjuntoVisorView.as_view(),
+        name="archivo_visor",
     ),
     path(
         "apuntes/<int:pk>/",

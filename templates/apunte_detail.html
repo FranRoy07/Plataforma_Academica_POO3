@@ -16,10 +16,13 @@
         <div class="card-body p-4 p-lg-5">
           <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
             <span class="au-badge-materia">{{ apunte.materia.nombre }}</span>
-            <span class="text-secondary small">{{ apunte.materia.codigo }} &middot; {{ apunte.materia.anio }}.º año</span>
-            <span class="au-badge-pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF</span>
-            {% if apunte.profesor %}
-              <span class="text-secondary small">&middot; Profesor/a: {{ apunte.profesor }}</span>
+            <span class="text-secondary small">{{ apunte.materia.codigo }} &middot; {{ apunte.anio_mostrado }}.º año</span>
+            {% if apunte.carrera %}
+              <span class="text-secondary small">&middot; {{ apunte.carrera.nombre }}</span>
+            {% endif %}
+            <span class="au-badge-pdf"><i class="bi {{ apunte.archivo.name|icono_archivo }}" aria-hidden="true"></i> {{ apunte.archivo.name|extension_archivo|upper }}</span>
+            {% if not apunte.es_publico %}
+              <span class="badge text-bg-secondary"><i class="bi bi-lock-fill" aria-hidden="true"></i> Privado</span>
             {% endif %}
           </div>
 
@@ -28,7 +31,9 @@
           <div class="d-flex align-items-center gap-2 mb-4 pb-4 border-bottom">
             <img class="au-avatar au-avatar-img" src="{{ apunte.usuario.get_avatar_url }}" alt="" loading="lazy" aria-hidden="true">
             <div class="small lh-sm">
-              <div class="fw-semibold">{{ apunte.usuario.get_full_name|default:apunte.usuario.username }}</div>
+              <div class="fw-semibold">
+                <a class="text-body text-decoration-none" href="{% url 'perfil_publico' apunte.usuario.username %}">{{ apunte.usuario.get_full_name|default:apunte.usuario.username }}</a>
+              </div>
               <div class="text-secondary">Publicado el {{ apunte.fecha_creacion|date:"d/m/Y" }}</div>
               {% if es_autor %}
                 <div class="mt-1">
@@ -40,20 +45,26 @@
                     <i class="bi bi-trash" aria-hidden="true"></i> Eliminar apunte
                   </a>
                 </div>
+              {% elif user.is_authenticated %}
+                <div class="mt-1">
+                  <a class="text-decoration-none text-secondary small" href="{% url 'reporte_nuevo' 'apunte' apunte.pk %}">
+                    <i class="bi bi-flag" aria-hidden="true"></i> Reportar apunte
+                  </a>
+                </div>
               {% endif %}
             </div>
           </div>
 
-          {# La vista previa es publica: el anonimo ve la 1.ª pagina, nunca el PDF. #}
+          {# La vista previa es publica: el anonimo ve la 1.ª pagina, nunca el archivo completo. #}
           {% if apunte.preview_pdf %}
             <figure class="au-preview my-4">
               <img class="au-preview-img"
                    src="{% url 'apunte_preview' apunte.pk %}"
-                   alt="Primera página del PDF de {{ apunte.titulo }}">
+                   alt="Vista previa del archivo {{ apunte.titulo }}">
               <figcaption class="text-secondary small mt-2">
-                Vista previa de la primera página.
+                Vista previa del archivo.
                 {% if not user.is_authenticated %}
-                  Iniciá sesión para ver el PDF completo y descargarlo.
+                  Iniciá sesión para ver el archivo completo y descargarlo.
                 {% endif %}
               </figcaption>
             </figure>
@@ -69,15 +80,86 @@
                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                           referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>
                 </div>
+                {% if not es_autor %}
+                  <p class="text-secondary small">
+                    <a class="text-decoration-none text-secondary" href="{% url 'reporte_nuevo' 'video' apunte.pk %}">
+                      <i class="bi bi-flag" aria-hidden="true"></i> Reportar el video
+                    </a>
+                  </p>
+                {% endif %}
               {% endif %}
             {% endwith %}
 
+            {# Visor tipo Drive: el archivo se embebe desde la vista, no desde /media/. #}
+            {% if apunte.archivo.name|puede_previsualizar %}
+              <div class="au-visor my-4">
+                {% if apunte.archivo.name|extension_archivo == "pdf" %}
+                  <iframe src="{% url 'apunte_visor' apunte.pk %}" title="Visor de {{ apunte.titulo }}" class="au-visor-frame"></iframe>
+                {% else %}
+                  <img class="au-visor-img" src="{% url 'apunte_visor' apunte.pk %}" alt="Contenido de {{ apunte.titulo }}">
+                {% endif %}
+              </div>
+            {% else %}
+              <div class="au-archivo-icono my-4 text-center">
+                <i class="bi {{ apunte.archivo.name|icono_archivo }} display-4" aria-hidden="true"></i>
+                <p class="text-secondary small mb-0">Este formato no se puede previsualizar. Descargalo para verlo.</p>
+              </div>
+            {% endif %}
+
             <div class="d-flex flex-wrap gap-2 mt-4">
               <a class="btn btn-primary" href="{% url 'apunte_descargar' apunte.pk %}">
-                <i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> Descargar PDF
+                <i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> Descargar archivo
               </a>
               <a class="btn btn-outline-secondary" href="{% url 'home' %}">Ver otros apuntes</a>
             </div>
+
+            {% if archivos_adicionales %}
+              <section class="mt-4">
+                <h2 class="h5 mb-3"><i class="bi bi-files" aria-hidden="true"></i> Archivos adicionales</h2>
+                <ul class="list-group">
+                  {% for adjunto in archivos_adicionales %}
+                    <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                      <i class="bi {{ adjunto.archivo.name|icono_archivo }} fs-4" aria-hidden="true"></i>
+                      <div class="flex-grow-1">
+                        <div class="fw-semibold">{{ adjunto.titulo_archivo }}</div>
+                        <div class="text-secondary small">{{ adjunto.archivo.name|extension_archivo|upper }}</div>
+                      </div>
+                      {% if adjunto.archivo.name|puede_previsualizar %}
+                        <a class="btn btn-sm btn-outline-secondary" href="{% url 'archivo_visor' adjunto.pk %}" target="_blank" rel="noopener">
+                          <i class="bi bi-eye" aria-hidden="true"></i> Ver
+                        </a>
+                      {% endif %}
+                      <a class="btn btn-sm btn-outline-primary" href="{% url 'archivo_descargar' adjunto.pk %}">
+                        <i class="bi bi-download" aria-hidden="true"></i> Descargar
+                      </a>
+                    </li>
+                  {% endfor %}
+                </ul>
+              </section>
+            {% endif %}
+
+            {% if mis_colecciones %}
+              <section class="mt-4">
+                <h2 class="h5 mb-3"><i class="bi bi-collection" aria-hidden="true"></i> Mis colecciones</h2>
+                <div class="d-flex flex-wrap gap-2">
+                  {% for coleccion in mis_colecciones %}
+                    <form method="post" action="{% url 'coleccion_alternar_apunte' coleccion.pk apunte.pk %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{{ request.path }}">
+                      {% if coleccion.ya_lo_tiene %}
+                        <button type="submit" class="btn btn-sm btn-success">
+                          <i class="bi bi-check-lg" aria-hidden="true"></i> {{ coleccion.titulo }}
+                        </button>
+                      {% else %}
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">
+                          <i class="bi bi-plus-lg" aria-hidden="true"></i> {{ coleccion.titulo }}
+                        </button>
+                      {% endif %}
+                    </form>
+                  {% endfor %}
+                </div>
+              </section>
+            {% endif %}
           {% else %}
             <div class="fs-5">{{ apunte.descripcion|truncatewords:40|linebreaks }}</div>
 
@@ -89,7 +171,7 @@
                     <h2 class="h5 mb-1">Video bloqueado para visitantes</h2>
                     <p class="mb-0 text-secondary small">
                       Este apunte tiene un video de YouTube. Iniciá sesión para
-                      verlo completo y acceder al PDF completo.
+                      verlo completo y acceder al archivo completo.
                     </p>
                   </div>
                 </div>
@@ -100,7 +182,7 @@
             <div class="d-flex flex-wrap gap-2 mt-4">
               <button class="btn btn-secondary" type="button" disabled
                       aria-describedby="pdf-bloqueado">
-                <i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> Descargar PDF
+                <i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i> Descargar archivo
               </button>
               <span id="pdf-bloqueado" class="align-self-center small text-secondary">
                 <i class="bi bi-lock-fill" aria-hidden="true"></i> Requiere iniciar sesión
@@ -169,7 +251,9 @@
                   <div class="d-flex align-items-center gap-2 mb-1">
                     <img class="au-avatar au-avatar-sm au-avatar-img" src="{{ c.usuario.get_avatar_url }}" alt="" loading="lazy" aria-hidden="true">
                     <div class="lh-sm">
-                      <div class="fw-semibold small">{{ c.usuario.get_full_name|default:c.usuario.username }}</div>
+                      <div class="fw-semibold small">
+                        <a class="text-body text-decoration-none" href="{% url 'perfil_publico' c.usuario.username %}">{{ c.usuario.get_full_name|default:c.usuario.username }}</a>
+                      </div>
                       <div class="text-secondary small">{{ c.fecha|date:"d/m/Y" }}</div>
                     </div>
                     <span class="au-estrellas small ms-auto" aria-label="Puntuacion: {{ c.puntuacion }} de 5">
@@ -179,6 +263,11 @@
                     </span>
                   </div>
                   {% if c.comentario %}<p class="mb-0 small">{{ c.comentario|linebreaksbr }}</p>{% endif %}
+                  {% if user.is_authenticated and user.pk != c.usuario_id %}
+                    <a class="text-decoration-none text-secondary small" href="{% url 'reporte_nuevo' 'comentario' c.pk %}">
+                      <i class="bi bi-flag" aria-hidden="true"></i> Reportar comentario
+                    </a>
+                  {% endif %}
                 </li>
               {% endfor %}
             </ul>

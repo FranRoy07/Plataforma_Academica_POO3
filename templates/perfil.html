@@ -30,8 +30,17 @@
             <a class="btn btn-primary" href="{% url 'apunte_nuevo' %}">
               <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Subir un apunte
             </a>
-            <a class="btn btn-outline-secondary" href="{% url "perfil_editar" %}">
+            <a class="btn btn-outline-secondary" href="{% url 'perfil_editar' %}">
               <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar perfil
+            </a>
+            <a class="btn btn-outline-secondary" href="{% url 'colecciones' %}">
+              <i class="bi bi-collection" aria-hidden="true"></i> Mis colecciones
+            </a>
+            <a class="btn btn-outline-secondary" href="{% url 'reportes' %}">
+              <i class="bi bi-flag" aria-hidden="true"></i> Mis reportes
+            </a>
+            <a class="btn btn-outline-secondary" href="{% url 'perfil_publico' user.username %}">
+              <i class="bi bi-person-badge" aria-hidden="true"></i> Ver perfil público
             </a>
           </div>
         </div>

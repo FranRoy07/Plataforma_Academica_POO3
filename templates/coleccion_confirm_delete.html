@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}Eliminar colección | Apuntes U{% endblock %}
+
+{% block content %}
+  <section class="row justify-content-center" aria-labelledby="page-title">
+    <div class="col-12 col-lg-6">
+      <div class="card">
+        <div class="card-body p-4 p-lg-5 text-center">
+          <i class="bi bi-exclamation-triangle text-danger fs-1" aria-hidden="true"></i>
+          <h1 id="page-title" class="h4 mt-3">¿Eliminar la colección?</h1>
+          <p class="text-secondary">
+            Vas a eliminar <strong>{{ coleccion.titulo }}</strong>. Los apuntes que
+            contiene no se borran, solo se quita la agrupación.
+          </p>
+          <form method="post" class="d-flex flex-wrap justify-content-center gap-2 mt-4">
+            {% csrf_token %}
+            <button class="btn btn-danger" type="submit">
+              <i class="bi bi-trash" aria-hidden="true"></i> Sí, eliminar
+            </button>
+            <a class="btn btn-outline-secondary" href="{% url 'coleccion_detail' coleccion.pk %}">Cancelar</a>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+{% endblock %}
