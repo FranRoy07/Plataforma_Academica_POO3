@@ -1,0 +1,83 @@
+{# Panel de filtros del listado: lo usan home y mis_apuntes. #}
+{# El action sale de la flag es_mis_apuntes que pone MisApuntesListView. #}
+{# En escritorio es columna lateral pegajosa; en movil, un cajon. #}
+<aside class="col-lg-3">
+  <button class="btn btn-outline-secondary w-100 d-lg-none mb-3" type="button"
+          data-bs-toggle="offcanvas" data-bs-target="#filtrosPanel" aria-controls="filtrosPanel">
+    <i class="bi bi-funnel" aria-hidden="true"></i> Filtros
+    {% if hay_filtros %}<span class="au-filtros-dot" aria-hidden="true"></span>{% endif %}
+  </button>
+
+  <div class="offcanvas-lg offcanvas-start au-filtros-panel" tabindex="-1" id="filtrosPanel" aria-labelledby="filtrosPanelLabel">
+    {# Bootstrap oculta el header del offcanvas-lg a partir de lg. #}
+    <div class="offcanvas-header">
+      <h2 class="offcanvas-title h5" id="filtrosPanelLabel">Filtros</h2>
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#filtrosPanel" aria-label="Cerrar filtros"></button>
+    </div>
+
+    <div class="offcanvas-body">
+      <form method="get" action="{% if es_mis_apuntes %}{% url 'mis_apuntes' %}{% else %}{% url 'home' %}{% endif %}" class="row g-3">
+        <div class="col-12">
+          <label class="form-label small mb-1" for="q">Buscar</label>
+          <input type="search" name="q" id="q" class="form-control" value="{{ busqueda }}" placeholder="Título, materia o autor">
+        </div>
+
+        <div class="col-12">
+          <label class="form-label small mb-1" for="materia">Años y materias</label>
+          <select name="materia" id="materia" class="form-select">
+            <option value="">Todas las materias</option>
+            {% for valor_anio, etiqueta_anio, materias in materias_por_anio %}
+              <optgroup label="{{ etiqueta_anio }}">
+                {% for materia in materias %}
+                  <option value="{{ materia.pk }}"{% if materia_seleccionada == materia.pk|stringformat:"s" %} selected{% endif %}>{{ materia.nombre }}</option>
+                {% endfor %}
+              </optgroup>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6">
+          <label class="form-label small mb-1" for="carrera">Carrera</label>
+          <select name="carrera" id="carrera" class="form-select">
+            <option value="">Todas</option>
+            {% for carrera in carreras %}
+              <option value="{{ carrera.pk }}"{% if carrera_seleccionada == carrera.pk|stringformat:"s" %} selected{% endif %}>{{ carrera.nombre }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-6">
+          <label class="form-label small mb-1" for="anio">Año</label>
+          <select name="anio" id="anio" class="form-select">
+            <option value="">Todos</option>
+            {% for valor, etiqueta in anios %}
+              <option value="{{ valor }}"{% if anio_seleccionado == valor|stringformat:"s" %} selected{% endif %}>{{ etiqueta }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="col-12">
+          <label class="form-label small mb-1" for="orden">Ordenar por</label>
+          <select name="orden" id="orden" class="form-select">
+            <option value="recientes"{% if orden == "recientes" %} selected{% endif %}>Más recientes</option>
+            <option value="antiguos"{% if orden == "antiguos" %} selected{% endif %}>Más antiguos</option>
+            <option value="titulo"{% if orden == "titulo" %} selected{% endif %}>Título</option>
+            <option value="puntuacion"{% if orden == "puntuacion" %} selected{% endif %}>Puntaje</option>
+          </select>
+        </div>
+
+        <div class="col-12">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="con_video" value="1" id="con_video"{% if con_video %} checked{% endif %}>
+            <label class="form-check-label small" for="con_video">Con video</label>
+          </div>
+        </div>
+
+        <div class="col-12 d-flex flex-wrap gap-2">
+          <button type="submit" class="btn btn-primary flex-grow-1">Aplicar filtros</button>
+          <a href="{% if es_mis_apuntes %}{% url 'mis_apuntes' %}{% else %}{% url 'home' %}{% endif %}" class="btn btn-outline-secondary flex-grow-1">Limpiar filtros</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</aside>

@@ -158,10 +158,53 @@
   font-size: 1rem;
 }
 
-.app-navbar .navbar-toggler {
-  border-radius: 0.6rem;
-  padding: 0.35rem 0.6rem;
-  border-color: rgba(255, 255, 255, 0.28);
+/* ---------- Menu lateral (offcanvas) ---------- */
+
+/* La barra solo lleva marca, tema y hamburguesa; el resto vive en este cajon.
+   El ancho se acota para que en escritorio no parezca una pantalla completa. */
+.app-menu {
+  --bs-offcanvas-width: min(20rem, 88vw);
+}
+
+.app-menu .offcanvas-header {
+  border-bottom: 1px solid var(--au-border);
+  padding-top: 1.1rem;
+  padding-bottom: 1.1rem;
+}
+
+.app-menu .offcanvas-title {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* Las acciones del cajon se apilan a ancho completo y alineadas a la
+   izquierda, para que se lean como una lista de navegacion y no como un
+   monton de botones centrados. */
+.app-menu .d-grid .btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.6rem;
+  text-align: start;
+  font-weight: 600;
+  min-height: 2.75rem;
+}
+
+/* #btn-instalar conserva la clase au-nav-btn (la fija un test), pero afuera
+   de .app-navbar no tiene variante: aca le damos el aspecto de boton outline. */
+.app-menu .au-nav-btn {
+  --bs-btn-color: var(--au-brand);
+  --bs-btn-border-color: rgba(var(--au-brand-rgb), 0.45);
+  --bs-btn-bg: transparent;
+  --bs-btn-hover-color: var(--au-brand);
+  --bs-btn-hover-bg: rgba(var(--au-brand-rgb), 0.10);
+  --bs-btn-hover-border-color: var(--au-brand);
+  --bs-btn-active-bg: rgba(var(--au-brand-rgb), 0.16);
+  --bs-btn-active-border-color: var(--au-brand);
+  --bs-btn-border-radius: 0.75rem;
+  --bs-btn-padding-x: 0.9rem;
+  font-size: 0.95rem;
+  padding: 0.55rem 0.9rem;
 }
 
 /* ---------- Tipografia fluida ---------- */
@@ -331,8 +374,9 @@ h1, h2, h3, .h1, .h2, .h3, .h4, .h5, .h6 {
 }
 
 /* El boton de instalar se distingue del resto con un borde punteado: es la
-   unica accion que no navega, arma la app en el dispositivo. */
-.app-navbar #btn-instalar {
+   unica accion que no navega, arma la app en el dispositivo. Aplica en el
+   menu lateral, donde ahora vive. */
+#btn-instalar {
   border-style: dashed;
 }
 
@@ -480,15 +524,9 @@ body {
   touch-action: manipulation;
 }
 
-/* Los botones de la navbar se quedan en 2.5rem (40px) para verse compactos;
-   el ancho minimo evita que los que quedan solo con icono se aplasten.
-   En el resto de la pagina el minimo tactil sigue siendo 2.75rem. */
+/* La paginacion respeta el minimo tactil de 2.75rem para que los chevres no
+   queden diminutos en el celu. */
 .page-link { min-width: 2.75rem; text-align: center; }
-
-/* En pantallas chicas el buscador ocupa todo el ancho en vez de apretarse. */
-@media (max-width: 575.98px) {
-  .app-navbar .btn-sm span { display: none; }
-}
 
 /* ---------- Movimiento reducido ---------- */
 
@@ -503,16 +541,41 @@ body {
   .card-hover:hover, .card-hover:focus-within { transform: none; }
 }
 
-/* Filtros y orden del listado */
-.au-filtros {
-  border: 1px solid var(--au-line, rgba(0, 0, 0, 0.08));
-  border-radius: 0.75rem;
-  padding: 0.85rem 1rem;
+/* ---------- Filtros del listado ---------- */
+
+/* En escritorio el panel es una columna lateral pegajosa; en movil es un
+   cajon que abre el boton "Filtros". Bootstrap deja el offcanvas-lg transparente
+   y sin padding a partir de lg, asi que ahi le damos el aspecto de tarjeta. */
+.au-filtros-panel .form-select,
+.au-filtros-panel .form-control {
+  min-height: 2.5rem;
 }
 
-.au-filtros .form-select,
-.au-filtros .form-control {
-  min-height: 2.5rem;
+/* Punto que avisa, en el boton de movil, que hay filtros activos. */
+.au-filtros-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background-color: currentColor;
+  margin-left: 0.35rem;
+  vertical-align: middle;
+}
+
+@media (min-width: 992px) {
+  .au-filtros-panel {
+    position: sticky;
+    top: 4.75rem;
+    border: 1px solid var(--au-border);
+    border-radius: var(--au-radius);
+    background-color: var(--au-surface) !important;
+    box-shadow: var(--au-shadow);
+  }
+
+  .au-filtros-panel .offcanvas-body {
+    display: block;
+    padding: 1.15rem;
+  }
 }
 
 /* Erratas y comentarios del apunte */

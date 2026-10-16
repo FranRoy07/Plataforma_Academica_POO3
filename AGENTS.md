@@ -45,15 +45,27 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vía de arranque del 
 - Logout va por POST con `{% csrf_token %}` (ver `templates/base.html`). Mantenelo así.
 - **Los comentarios `{# ... #}` de Django van TODO en una línea y no pueden anidar llaves.** El lexer usa `r"{#.*?#}"` y `.` no matchea `\n`: un comentario de dos líneas no se reconoce y Django lo escapa como texto literal, que aparece en el HTML renderizado (ya rompió la navbar una vez). Tampoco pongas `{#` o `#}` adentro del texto del comentario: el match corta en el primer `#}` interno y el resto se imprime. Si necesitás varias líneas, poné `{# ... #}` en cada una.
 
-## Navbar (silueta única)
+## Navbar y menú (silueta única)
 
-La barra delega su estilo en `static/css/app.css`, no en clases Bootstrap sueltas: `.app-navbar .au-nav-btn` (vidrio translúcido) y `.app-navbar .btn-light` (blanco solido). Reglas:
+La barra (`templates/base.html`) es deliberadamente mínima: marca + botón de tema +
+hamburguesa. **No** usa `navbar-expand-lg` ni `collapse`: el buscador y todas las acciones
+viven en un `offcanvas offcanvas-end` (`#menuPrincipal`, clase `.app-menu`) que abre el botón
+con `data-bs-toggle="offcanvas"`. Nada de controles sueltos en la barra salvo los dos botones
+(`.app-navbar .au-nav-btn`, vidrio translúcido). Reglas:
 
-- Todos los controles comparten `border-radius: 999px`, `min-height: 2.5rem` y `font-weight: 600`. La navbar queda a 40px (más compacta); el resto de la página usa 2.75rem de mínimo táctil.
-- **Un solo `btn-light` por estado** = el CTA ("Subir apunte" con sesión, "Crear cuenta" sin sesión). Todo lo demás es `au-nav-btn`. Dos blancos solidos o un `border-0` suelto hacen que el conjunto se vea desparejo.
-- El texto del `btn-light` de la navbar es tinta oscura (`#1f2130`), **no** `var(--au-brand)`: en tema oscuro la marca es lavanda claro y sobre blanco quedaría ilegible.
+- Todos los controles de la barra comparten `border-radius: 999px`, `min-height: 2.5rem` y `font-weight: 600` (40px, más compactos); el resto de la página usa 2.75rem de mínimo táctil.
+- El texto del CTA es tinta oscura (`#1f2130`), no `var(--au-brand)`. El CTA del menú es `btn-primary`.
 - El `:focus` del buscador se re-declara en `.app-navbar .form-control:focus` porque el global usa el color de marca (indigo) sobre la barra índigo = anillo invisible.
-- Cada botón con label oculto (`d-none d-sm-inline`) necesita su `aria-label`, o en pantallas chicas el nombre accesible queda vacío (el ícono es `aria-hidden`).
+- **Cada botón con label oculto o solo ícono necesita su `aria-label`** (el botón hamburguesa también), o el nombre accesible queda vacío.
+- `#btn-instalar` conserva literal `class="btn btn-sm au-nav-btn"` porque `PwaTests` lo exige: el selector de `static/js/app.js` y el test dependen de eso. Fuera de `.app-navbar`, `.app-menu .au-nav-btn` le da el aspecto de botón outline.
+
+## Filtros del listado
+
+- El formulario de filtros (buscar / materia / carrera / año / orden / con video) está **una sola vez** en `templates/includes/filtros_apuntes.html`; `home.html` y `mis_apuntes.html` lo incluyen. El `action` sale de la flag `es_mis_apuntes` (la pone `MisApuntesListView`), no de un `{% url %}` duplicado.
+- En escritorio es una **columna lateral pegajosa** (`<aside class="col-lg-3">` + `offcanvas-lg offcanvas-start`, tarjetas en `col-lg-9`); en móvil es un **cajón** que abre el botón "Filtros" (`d-lg-none`, con punto `.au-filtros-dot` cuando `hay_filtros`).
+- Bootstrap deja el `offcanvas-lg` con `padding: 0` y `background-color: transparent !important` a partir de `lg`: por eso `.au-filtros-panel` (en `static/css/app.css`) repone el borde/tarjeta con `!important` y hace `position: sticky`.
+- El selector de materias es un `<select>` **cerrado** con `<optgroup>` por año. No vuelvas a `size="8"`: era lo que empujaba las tarjetas hacia abajo.
+- Los query params (`q`, `materia`, `carrera`, `anio`, `orden`, `con_video`) no cambian: no toca `core/views.py` ni los tests de filtrado.
 
 ## Acceso al contenido (Punto de negocio)
 
@@ -161,7 +173,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - **El tiempo en milisegundos vive solo en el JS**: `MS_POPUP` se pasa al CSS como `--au-toast-duracion` para que la barra y el auto-cierre no se desincronicen.
 - El `preventDefault()` en `beforeinstallprompt` es **obligatorio**: sin él el navegador muestra su propio minibanner y el botón nunca dispara.
 - `ocultar()` corre cuando `display-mode: standalone` o con el evento `appinstalled`.
-- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, y que `CACHE_VERSION` sea `"v5"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
+- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, y que `CACHE_VERSION` sea `"v6"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
 - **La PWA web es suficiente** para el alcance del TP: instalable desde Chrome (Android) y Safari (iOS) sin
   build ni tienda. Si algún día se pide un `.apk`, es un paso aparte con Bubblewrap/TWA y **requiere un
   dominio HTTPS público** para que Google valide el asset link; no se puede empaquetar apuntando a
@@ -275,7 +287,6 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 
 ## Pendiente (no es bug)
 
-- `resumen_funcionalidades.pdf` está desactualizado.
 - **`CORE_API_KEY` no configurada**: `core/busqueda_academica.py` usa OpenAlex como fuente principal y, sin key, la segunda búsqueda cae a OpenAlex con `filter=has_fulltext:true` + un `logger.warning` único. Al obtener la key en https://core.ac.uk/services/api, exportar `CORE_API_KEY` en el entorno y el código la usará automáticamente.
 
 ## Trampas de las features agregadas (leelas antes de tocar esto)

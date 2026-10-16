@@ -195,7 +195,7 @@ class PwaTests(SimpleTestCase):
             encoding="utf-8"
         )
 
-        self.assertIn('const CACHE_VERSION = "v5";', sw)
+        self.assertIn('const CACHE_VERSION = "v6";', sw)
 
 
 class AccesibilidadTests(SimpleTestCase):
