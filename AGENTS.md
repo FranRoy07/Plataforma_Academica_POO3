@@ -250,7 +250,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 
 ## Git
 
-- Rama de trabajo: `desarrollo`.
+- Rama de trabajo: `main`.
 - Commits en conventional-commit y **en español**: `feat: agrega búsqueda por materia`, `fix: ...`. Solo commiteá si el usuario lo pide.
 - **Regla de `.gitattributes`**: en la última coincidencia gana. `*.bat text eol=crlf` seguido de `*.bat -text` se anula: los `.bat` quedan como binarios. No pongas las dos.
 - **`.gitignore` gana la última coincidencia también**: una línea `!.env.example` seguida de otra `.env.example` deja el archivo ignorado. No repitas la regla al final.
