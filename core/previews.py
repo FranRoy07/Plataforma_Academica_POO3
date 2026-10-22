@@ -16,6 +16,8 @@ from pathlib import Path
 from django.conf import settings
 from django.core.files.base import ContentFile
 
+from .validators import EXTENSIONES_AUDIO, EXTENSIONES_VIDEO
+
 logger = logging.getLogger(__name__)
 
 PREVIEW_NOMBRE = "preview.png"
@@ -38,8 +40,20 @@ def es_pdf(nombre):
     return extension_de(nombre) == "pdf"
 
 
+def es_audio(nombre):
+    return extension_de(nombre) in EXTENSIONES_AUDIO
+
+
+def es_video(nombre):
+    return extension_de(nombre) in EXTENSIONES_VIDEO
+
+
 def puede_previsualizarse(nombre):
-    """True si el navegador puede mostrar el archivo embebido en el visor."""
+    """True si el navegador puede mostrar el archivo embebido en el visor.
+
+    Audio y video no entran aca: el visor de PDF/imagenes los renderizaria como
+    <img>. El detalle los reproduce con <audio>/<video> en una rama propia.
+    """
     return es_pdf(nombre) or es_imagen(nombre)
 
 
@@ -55,6 +69,9 @@ def icono_para_extension(nombre):
         "png": "bi-file-earmark-image",
         "jpg": "bi-file-earmark-image",
         "jpeg": "bi-file-earmark-image",
+        "mp3": "bi-file-earmark-music",
+        "mp4": "bi-file-earmark-play",
+        "webm": "bi-file-earmark-play",
     }.get(extension_de(nombre), "bi-file-earmark")
 
 

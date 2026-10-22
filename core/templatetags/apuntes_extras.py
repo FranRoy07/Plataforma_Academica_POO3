@@ -6,7 +6,13 @@ del formulario compartan una sola implementacion.
 
 from django import template
 
-from ..previews import extension_de, icono_para_extension, puede_previsualizarse
+from ..previews import (
+    es_audio,
+    es_video,
+    extension_de,
+    icono_para_extension,
+    puede_previsualizarse,
+)
 from ..validators import extraer_id_youtube
 
 register = template.Library()
@@ -37,3 +43,15 @@ def extension_archivo(nombre):
 def puede_previsualizar(nombre):
     """True si el archivo se puede mostrar embebido (PDF o imagen)."""
     return puede_previsualizarse(nombre)
+
+
+@register.filter(name="es_audio")
+def es_audio_filtro(nombre):
+    """True para grabaciones de audio (mp3)."""
+    return es_audio(nombre)
+
+
+@register.filter(name="es_video")
+def es_video_filtro(nombre):
+    """True para grabaciones de video (mp4/webm)."""
+    return es_video(nombre)

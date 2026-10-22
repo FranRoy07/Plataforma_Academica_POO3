@@ -15,6 +15,22 @@
     </div>
   </section>
 
+  <form method="get" class="card card-body mb-4" role="search">
+    <label class="form-label" for="buscar-colecciones">Buscar en mis colecciones</label>
+    <div class="d-flex flex-column flex-sm-row gap-2">
+      <input class="form-control" type="search" id="buscar-colecciones" name="q"
+             value="{{ busqueda }}" placeholder="Título o descripción">
+      <button class="btn btn-primary" type="submit">
+        <i class="bi bi-search" aria-hidden="true"></i> Buscar
+      </button>
+      {% if busqueda %}
+        <a class="btn btn-outline-secondary" href="{% url 'colecciones' %}">
+          <i class="bi bi-x-lg" aria-hidden="true"></i> Limpiar
+        </a>
+      {% endif %}
+    </div>
+  </form>
+
   {% if colecciones %}
     <section class="mb-5" aria-labelledby="colecciones-publicas-title">
       <h2 id="colecciones-publicas-title" class="h4 mb-3">
@@ -61,9 +77,19 @@
         <div class="card">
           <div class="card-body text-center py-5">
             <i class="bi bi-collection fs-1 text-secondary" aria-hidden="true"></i>
-            <h2 class="h5 mt-3">Todavía no tenés colecciones</h2>
-            <p class="text-secondary mb-4">Creá una para organizar tus apuntes favoritos.</p>
-            <a class="btn btn-primary" href="{% url 'coleccion_nueva' %}">Crear mi primera colección</a>
+            {% if busqueda %}
+              <h2 class="h5 mt-3">No encontramos colecciones</h2>
+              <p class="text-secondary mb-4">
+                Ninguna colección coincide con "{{ busqueda }}".
+              </p>
+              <a class="btn btn-outline-secondary" href="{% url 'colecciones' %}">
+                Limpiar búsqueda
+              </a>
+            {% else %}
+              <h2 class="h5 mt-3">Todavía no tenés colecciones</h2>
+              <p class="text-secondary mb-4">Creá una para organizar tus apuntes favoritos.</p>
+              <a class="btn btn-primary" href="{% url 'coleccion_nueva' %}">Crear mi primera colección</a>
+            {% endif %}
           </div>
         </div>
       </div>

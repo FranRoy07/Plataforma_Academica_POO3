@@ -41,7 +41,8 @@
                     <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar apunte
                   </a>
                   <span class="text-secondary small">&middot;</span>
-                  <a class="text-decoration-none text-danger small" href="{% url 'apunte_borrar' apunte.pk %}">
+                  <a class="text-decoration-none text-danger small" href="{% url 'apunte_borrar' apunte.pk %}"
+                     data-confirm="¿Eliminar «{{ apunte.titulo }}»? Esta acción no se puede deshacer.">
                     <i class="bi bi-trash" aria-hidden="true"></i> Eliminar apunte
                   </a>
                 </div>
@@ -122,6 +123,20 @@
                   <img class="au-visor-img" src="{% url 'apunte_visor' apunte.pk %}" alt="Contenido de {{ apunte.titulo }}">
                 {% endif %}
               </div>
+            {% elif apunte.archivo.name|es_audio %}
+              <div class="au-visor au-visor-audio my-4 p-3">
+                <audio controls preload="metadata" class="w-100" src="{% url 'apunte_visor' apunte.pk %}">
+                  Tu navegador no puede reproducir este audio.
+                  <a href="{% url 'apunte_descargar' apunte.pk %}">Descargalo</a>.
+                </audio>
+              </div>
+            {% elif apunte.archivo.name|es_video %}
+              <div class="au-visor my-4">
+                <video controls preload="metadata" class="au-visor-video" src="{% url 'apunte_visor' apunte.pk %}">
+                  Tu navegador no puede reproducir este video.
+                  <a href="{% url 'apunte_descargar' apunte.pk %}">Descargalo</a>.
+                </video>
+              </div>
             {% else %}
               <div class="au-archivo-icono my-4 text-center">
                 <i class="bi {{ apunte.archivo.name|icono_archivo }} display-4" aria-hidden="true"></i>
@@ -150,6 +165,10 @@
                       {% if adjunto.archivo.name|puede_previsualizar %}
                         <a class="btn btn-sm btn-outline-secondary" href="{% url 'archivo_visor' adjunto.pk %}" target="_blank" rel="noopener">
                           <i class="bi bi-eye" aria-hidden="true"></i> Ver
+                        </a>
+                      {% elif adjunto.archivo.name|es_audio or adjunto.archivo.name|es_video %}
+                        <a class="btn btn-sm btn-outline-secondary" href="{% url 'archivo_visor' adjunto.pk %}" target="_blank" rel="noopener">
+                          <i class="bi bi-play-circle" aria-hidden="true"></i> Reproducir
                         </a>
                       {% endif %}
                       <a class="btn btn-sm btn-outline-primary" href="{% url 'archivo_descargar' adjunto.pk %}">
@@ -241,8 +260,8 @@
               </div>
               <div class="flex-grow-1">
                 <div class="au-estrellas small mb-1" aria-label="Puntaje promedio: {{ promedio }} de 5">
-                  {% for n in "12345" %}
-                    {% if n in estrellas_promedio %}<i class="bi bi-star-fill"></i>{% else %}<i class="bi bi-star"></i>{% endif %}
+                  {% for n in estrellas_rango %}
+                    {% if n in estrellas_promedio %}<i class="bi bi-star-fill" aria-hidden="true"></i>{% else %}<i class="bi bi-star" aria-hidden="true"></i>{% endif %}
                   {% endfor %}
                 </div>
                 <p class="text-secondary small mb-0">
@@ -265,8 +284,8 @@
                       <div class="text-secondary small">{{ c.fecha|date:"d/m/Y" }}</div>
                     </div>
                     <span class="au-estrellas small ms-auto" aria-label="Puntuacion: {{ c.puntuacion }} de 5">
-                      {% for n in "12345" %}
-                        {% if n in c.estrellas %}<i class="bi bi-star-fill"></i>{% else %}<i class="bi bi-star"></i>{% endif %}
+                      {% for n in estrellas_rango %}
+                        {% if n in c.estrellas %}<i class="bi bi-star-fill" aria-hidden="true"></i>{% else %}<i class="bi bi-star" aria-hidden="true"></i>{% endif %}
                       {% endfor %}
                     </span>
                   </div>

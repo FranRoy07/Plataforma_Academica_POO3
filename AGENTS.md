@@ -120,6 +120,11 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - `ColeccionListView` separa `colecciones_publicas` / `colecciones_privadas` y `templates/colecciones.html`
   las muestra en dos secciones con conteo; la tarjeta es `templates/includes/coleccion_card.html`
   (badge + Ver/Editar/Eliminar, **sin** `stretched-link` para no tapar los botones).
+- **Buscador de colecciones**: `ColeccionListView` lee `?q=` y filtra por `titulo` o `descripcion`
+  (`icontains`); `get_context_data` expone `busqueda` para conservar el valor y mostrar "Limpiar búsqueda".
+- **Copiar enlace**: la tarjeta y el detalle exponen `data-copiar-enlace` con `data-url` absoluta
+  (`request.build_absolute_uri`) y un `role="status"` para el feedback. El JS usa
+  `navigator.clipboard.writeText` con fallback a `textarea` + `execCommand` y, si tampoco hay, `prompt`.
 - **Subir apunte desde la colección**: la tarjeta (`coleccion_card.html`) y el detalle del dueño
   (`coleccion_detail.html`) traen un botón "Subir apunte a la colección" que enlaza a
   `{% url 'apunte_nuevo' %}?coleccion={{ pk }}&next={% url 'coleccion_detail' pk %}`.
@@ -145,6 +150,18 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
   foto nueva, `form.instance.foto_perfil = None` (vuelve a DiceBear). **La foto nueva gana** sobre
   el checkbox.
 
+## Recuperación de contraseña
+
+- Flujo estándar de Django: `/password-reset/` (`RecuperarPasswordForm`), `/password-reset/done/`,
+  `/reset/<uidb64>/<token>/` (`NuevaPasswordForm`) y `/reset/done/`. Los dos forms propios solo agregan
+  `BootstrapFormMixin` y labels/autofocus; la lógica sigue en `PasswordResetForm` / `SetPasswordForm`.
+- `templates/registration/password_reset_subject.txt` es el asunto en español ("Restablecé tu contraseña
+  en Apuntes U"). Sin ese override Django usa el asunto en inglés que trae por defecto.
+- `RegistroForm.email` es **obligatorio y único** (`clean_email`); no hay constraint de DB, la validación
+  vive en el form.
+- Los tests de reset usan `override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")`
+  y leen `mail.outbox`; no se manda correo real.
+
 ## Reportes
 
 - `Reporte` apunta a un `apunte` **XOR** un `comentario` (CheckConstraint `reporte_apunta_a_un_solo_objeto`);
@@ -158,17 +175,27 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 
 - `ArchivoApunte` = archivo extra de un apunte (`related_name="archivos_adicionales"`), con `titulo_archivo`
   y `orden`.
-- Se cargan con un `inlineformset_factory` (`ArchivoFormSet`) en `ApunteCreateView`/`ApunteUpdateView` vía
+- Se cargan con un `modelformset_factory` (`ArchivoFormSet`) en `ApunteCreateView`/`ApunteUpdateView` vía
   `ConArchivosFormSetMixin`. En el POST el formset se ignora si falta `archivos-TOTAL_FORMS`.
 - `_guardar_archivos` **debe** llamar `formset.save(commit=False)` antes de iterar `formset.deleted_objects`:
   `deleted_objects` no existe hasta ese save.
-- **Cantidad ilimitada de archivos**: `templates/apunte_form.html` envuelve las filas en `#archivos-formset`
-  y expone un `<template id="archivos-vacio">` con `empty_form`; el botón `data-formset-add="archivos"` (IIFE
-  en `static/js/app.js`) clona la plantilla, reemplaza `/__prefix__/g` por el índice y bumpea
-  `id_archivos-TOTAL_FORMS`. Sin JS el formset base sigue funcionando (agrega de a uno).
-- Multi-formato: `.pdf, .txt, .csv, .pptx, .docx, .xlsx, .png, .jpg, .jpeg`. Las imágenes se previsualizan
-  con Pillow; el resto muestra un ícono (`icono_archivo`). Tipos que el navegador no puede embeber van como
-  descarga.
+- **Máximo 5 archivos en total contando el principal** (4 adicionales). `MAX_ARCHIVOS_ADICIONALES = 4` y
+  `ArchivoAdjuntoFormSet.clean()` cuentan solo filas que quedan (pk existente o archivo nuevo, sin DELETE).
+  `validate_max` de Django no sirve aca porque cuenta tambien las filas marcadas para borrar.
+- El formset se valida **antes** del save principal: `_formset_valido()` corre en `form_valid` y si falla
+  se llama `form_invalid`, asi un quinto adjunto no crea el apunte a medias.
+- `templates/apunte_form.html` envuelve las filas en `#archivos-formset` y expone un
+  `<template id="archivos-vacio">` con `empty_form`; el botón `data-formset-add="archivos"` (IIFE en
+  `static/js/app.js`) clona la plantilla, reemplaza `/__prefix__/g` por el índice y bumpea
+  `id_archivos-TOTAL_FORMS`. Sin JS el formset base sigue funcionando (agrega de a uno). El JS deshabilita
+  el botón al llegar a `MAX_NUM_FORMS`.
+- Multi-formato: `.pdf, .txt, .csv, .pptx, .docx, .xlsx, .png, .jpg, .jpeg, .mp3, .mp4, .webm`. Las
+  imágenes se previsualizan con Pillow; el resto muestra un ícono (`icono_archivo`). Las grabaciones
+  (`es_audio` / `es_video` en `core/templatetags/apuntes_extras.py`) se embeben con `<audio>`/`<video>`
+  en el detalle; el resto de tipos no embebibles va como descarga.
+- Límites de peso: **10 MB** para documentos e imágenes y **50 MB** para audio/video
+  (`TAMANIO_MAXIMO_GRABACION` en `core/validators.py`). `validar_tamanio_archivo` elige el límite según
+  la extensión.
 
 ## Búsqueda bibliográfica externa
 
@@ -214,7 +241,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - **El tiempo en milisegundos vive solo en el JS**: `MS_POPUP` se pasa al CSS como `--au-toast-duracion` para que la barra y el auto-cierre no se desincronicen.
 - El `preventDefault()` en `beforeinstallprompt` es **obligatorio**: sin él el navegador muestra su propio minibanner y el botón nunca dispara.
 - `ocultar()` corre cuando `display-mode: standalone` o con el evento `appinstalled`.
-- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, y que `CACHE_VERSION` sea `"v7"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
+- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, y que `CACHE_VERSION` sea `"v8"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
 - **La PWA web es suficiente** para el alcance del TP: instalable desde Chrome (Android) y Safari (iOS) sin
   build ni tienda. Si algún día se pide un `.apk`, es un paso aparte con Bubblewrap/TWA y **requiere un
   dominio HTTPS público** para que Google valide el asset link; no se puede empaquetar apuntando a
@@ -232,7 +259,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - **El bloqueo del PDF ya no es solo de template**: `ApunteArchivoView` es el gating real (`LoginRequiredMixin` + `FileResponse`). Lo que sigue abierto es la ruta cruda: con `DEBUG=True`, `config/urls.py` sirve `/media/apuntes_pdf/...` a cualquiera que la conozca. Para que se sostenga en producción, serví `/media/` con `auth_request` o almacenamiento privado + URLs firmadas.
 - El service worker cachea navegaciones network-first, así que una página de detalle cacheadaoffline puede mostrarse sin el botón de descarga. Es un caso borde aceptado; si molesta, excluí `/apuntes/` de `CACHE_NAVEGACION` en `static/js/sw.js` y bumpeá `CACHE_VERSION`.
 - Con `DEBUG=True` Django muestra su 404 técnica y **ignora `templates/404.html`**. Para revisar el 404 real probalo con `DEBUG=False`.
-- `Apunte.archivo` acepta PDF y otros formatos (`.pdf, .txt, .csv, .pptx, .docx, .xlsx, .png, .jpg, .jpeg`) hasta 10 MB (`core/validators.py`, `TAMANIO_MAXIMO_ARCHIVO`; `TAMANIO_MAXIMO_PDF` queda como alias). `apuntes_publicados`, `apuntes`, `calificaciones` son los `related_name` de los FKs. `related_name` solapado = `ImproperlyConfigured` al arrancar.
+- `Apunte.archivo` acepta PDF y otros formatos (`.pdf, .txt, .csv, .pptx, .docx, .xlsx, .png, .jpg, .jpeg, .mp3, .mp4, .webm`) hasta 10 MB (50 MB para audio/video) (`core/validators.py`, `TAMANIO_MAXIMO_ARCHIVO` / `TAMANIO_MAXIMO_GRABACION`; `TAMANIO_MAXIMO_PDF` queda como alias). `apuntes_publicados`, `apuntes`, `calificaciones` son los `related_name` de los FKs. `related_name` solapado = `ImproperlyConfigured` al arrancar.
 - `ALLOWED_HOSTS` incluye `testserver` por default porque los tests lo necesitan como header.
 - **El proyecto vive dentro de OneDrive y SQLite sincronizado por OneDrive se puede corromper.** Si `check` falla con "database is locked" o `integrity_check` no da `ok`, mové el repo fuera de OneDrive o el `db.sqlite3` a otra carpeta.
 - El runner de tests corre con `DEBUG=False`, así que **no** sirve `media/`: un test que GETee `apunte.archivo.url` necesita `override_settings(DEBUG=True)` y debe leer `streaming_content`, no `content`.
@@ -290,6 +317,9 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
   de generar uno nuevo: cambiar el PDF no puede dejar la imagen de la página anterior dando vueltas.
 - En `ApunteUpdateView` la preview se regenera **solo si se subió un PDF nuevo**. Sin esa guarda, editar
   el título re-renderiza la imagen innecesamente.
+- En el detalle la preview ya no lleva recuadro: `.au-media .au-preview-img` usa `width: auto`,
+  `max-height: 24rem`, `object-fit: contain` y `margin-inline: auto` (sin `background-color`). Comparte
+  fila con el video; si no hay video, ocupa todo el ancho.
 - Tests: el `PDF` de `core/tests.py` **no es un PDF válido**, así que `generar_preview` devuelve `False` a
   propósito y eso es lo que asserta `test_generar_preview_no_rompe_con_un_pdf_invalido`. Para probar el
   camino feliz, `_escribir_pdf_valido` arma un PDF de una página a mano (xref incluido) y se sube primero
@@ -333,13 +363,15 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 ## Trampas de las features agregadas (leelas antes de tocar esto)
 
 - **`EsAutorMixin` necesita `get_test_func`.** `UserPassesTestMixin` busca un metodo llamado `test_<NombreDeLaClaSE>`; como el mixin se llama `EsAutorMixin`, un `test_es_autor` no se encuentra solo y `get_test_func` levanta `NotImplementedError` en **todas** las vistas de autor (editar, borrar). Devolver `return self.test_es_autor` a mano.
-- **`{% if n <= promedio %}` no funciona en un template.** `n` sale de iterar `"12345"` (un caracter) y `promedio` es un float: la comparacion nunca se cumple y todas las estrellas salen vacias. `_estrellas()` en `core/views.py` devuelve los indices llenos y el template usa `{% if n in estrellas_promedio %}`.
+- **`{% if n <= promedio %}` no funciona en un template.** `n` sale de iterar `"12345"` (un caracter) y `promedio` es un float: la comparacion nunca se cumple y todas las estrellas salen vacias. `_estrellas()` en `core/views.py` devuelve los indices llenos y `ApunteDetailView` expone `estrellas_rango = range(1, 6)`; el template usa `{% for n in estrellas_rango %}{% if n in estrellas_promedio %}`.
 - **`{{ promedio }}` sale como `3,5` en `es-ar`.** Si un test o un CSV necesita el punto decimal, `{{ promedio|unlocalize }}` con `{% load l10n %}`.
 - **`CORRIENDO_TESTS` se evalúa en `settings.py` al importar**, no en cada acceso a `settings`. Un `override_settings(DEBUG=False)` en un test NO cambia `SECURE_SSL_REDIRECT`: el valor ya quedó calculado con `sys.argv` de la invocación. `EntornoDeTestsTests` arranca subprocesos con `DJANGO_DEBUG=0` y `sys.argv` parcheado justamente para medir lo que ve el CI.
 - **`preview_pdf` es un `ImageField` sobre un PNG generado, no un upload.** Por eso en los tests hay que escribir un PDF válido a mano (`_escribir_pdf_valido`) para probar el camino feliz: el `PDF` constante de la suite es un texto cualquiera y `generar_preview` devuelve `False` a propósito.
 - **`BootstrapFormMixin` consulta `self.errors` dentro de su `__init__`.** Eso dispara `full_clean()` -> `clean()` de tu form **antes** de que termines el `__init__`. Si tu `clean()` usa un atributo propio, asignalo antes de llamar a `super().__init__()` o el atributo todavia no existe.
 - **El picker de `colecciones` de `ApunteForm` tiene que recortar el queryset dentro de `full_clean()`.** Angostar `self.fields["colecciones"].queryset` después de `super().__init__()` es tarde: cuando `BootstrapFormMixin` consulta `self.errors` ya corrió la validación con el queryset vacío declarado y cualquier pk elegida se rechaza ("not a valid value"). Por eso `ApunteForm.__init__` guarda `self._usuario` **antes** del `super()` y `full_clean()` llama a `_ajustar_colecciones()` antes de `super().full_clean()`.
 - **`CalificacionComentarioForm` recibe `apunte` y `usuario` por keyword** desde `ApunteComentarioCreateView.get_form_kwargs`. No accomplishes lo mismo poniendo el apunte en `instance`: `clean()` corre antes de que `form_valid` lo asigne y el chequeo de "ya calificaste" no encontraria nada.
+- **El campo DELETE del formset se agrega tarde.** `BootstrapFormMixin` dispara `full_clean()` en el `__init__` de cada form, antes de que `BaseModelFormSet.add_fields` agregue `DELETE`. El form queda cacheado como válido sin ese campo y marcar "borrar" no hace nada. Por eso `ArchivoAdjuntoFormSet.full_clean()` resetea `form._errors` antes de llamar a `super().full_clean()`. No borres ese override.
+- **No agregues `Content-Disposition` a mano en las descargas.** `FileResponse(as_attachment=True)` ya genera el header RFC 5987 (`filename*=utf-8''...`) para nombres con acentos; duplicarlo rompe el nombre. El MIME de `.webm` en Windows puede salir mal, por eso `_contenido_para_tipo` tiene `TIPOS_MEDIA` explícito.
 - El toggle de ojo de las contrasenas vive en `static/js/app.js`: envuelve cada `input[type=password]` en un `.input-group` y agrega el boton. Usa `data-password-toggleSetup` para no duplicarlo.
 - **`PerfilForm` no expone `username`**: el nombre de usuario no se cambia desde el perfil.
 - **`cleaned_data["foto_perfil"]` no sirve para saber si se subió una foto nueva.** `FileField.clean(data, initial)`

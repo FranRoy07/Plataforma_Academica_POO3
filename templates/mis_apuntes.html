@@ -63,7 +63,8 @@
               <a class="btn btn-sm btn-outline-secondary flex-grow-1" href="{% url 'apunte_editar' apunte.pk %}">
                 <i class="bi bi-pencil-square" aria-hidden="true"></i> Editar
               </a>
-              <a class="btn btn-sm btn-outline-danger flex-grow-1" href="{% url 'apunte_borrar' apunte.pk %}">
+              <a class="btn btn-sm btn-outline-danger flex-grow-1" href="{% url 'apunte_borrar' apunte.pk %}"
+                 data-confirm="¿Eliminar «{{ apunte.titulo }}»? Esta acción no se puede deshacer.">
                 <i class="bi bi-trash" aria-hidden="true"></i> Eliminar
               </a>
             </div>

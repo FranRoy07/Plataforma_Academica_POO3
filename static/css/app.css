@@ -391,11 +391,15 @@ h1, h2, h3, .h1, .h2, .h3, .h4, .h5, .h6 {
 }
 
 /* Dentro de la fila de medios (preview + video) la preview va mas chica: se
-   limita el alto y la imagen se ajusta sin deformarse (contain). */
+   limita el alto y la imagen se ajusta sin deformarse (contain). El ancho se
+   deja en auto y se centra: con width:100% + contain quedaba un recuadro del
+   color de superficie a los costados (blanco en modo claro). */
 .au-media .au-preview-img {
+  width: auto;
+  max-width: 100%;
   max-height: 24rem;
+  margin-inline: auto;
   object-fit: contain;
-  background-color: var(--au-surface);
 }
 
 /* Visor embebido del archivo principal. Sin alto propio el iframe queda
@@ -418,6 +422,18 @@ h1, h2, h3, .h1, .h2, .h3, .h4, .h5, .h6 {
   width: 100%;
   height: auto;
   display: block;
+}
+
+/* Grabaciones: el reproductor nativo ocupa el ancho de la tarjeta. */
+.au-visor-video {
+  width: 100%;
+  max-height: 70vh;
+  display: block;
+  background-color: #000;
+}
+
+.au-visor-audio {
+  background-color: var(--au-surface);
 }
 
 .au-avatar {
@@ -637,6 +653,10 @@ body {
 
 .au-estrellas {
   letter-spacing: 0.1em;
+}
+
+.au-estrellas .bi-star-fill {
+  color: #f59e0b;
 }
 
 /* ---------- Accesibilidad visual (daltonismo y contraste) ---------- */

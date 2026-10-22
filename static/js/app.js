@@ -480,7 +480,23 @@
   var contenedor = document.getElementById(prefijo + "-formset");
   var plantilla = document.getElementById(prefijo + "-vacio");
   var total = document.getElementById("id_" + prefijo + "-TOTAL_FORMS");
+  var maximo = document.getElementById("id_" + prefijo + "-MAX_NUM_FORMS");
   if (!contenedor || !plantilla || !total) return;
+
+  // El tope real lo valida el servidor; esto solo evita que el usuario cargue
+  // una fila que va a rebotar. Las filas marcadas para borrar no cuentan.
+  function filasActivas() {
+    return Array.prototype.filter.call(contenedor.children, function (fila) {
+      var borrar = fila.querySelector('input[name$="-DELETE"]');
+      return !(borrar && borrar.checked);
+    }).length;
+  }
+
+  function actualizarBoton() {
+    if (!maximo) return;
+    var tope = parseInt(maximo.value, 10) || 0;
+    boton.disabled = tope > 0 && filasActivas() >= tope;
+  }
 
   boton.addEventListener("click", function () {
     var indice = parseInt(total.value, 10) || 0;
@@ -491,9 +507,87 @@
     if (!fila) return;
     contenedor.appendChild(fila);
     total.value = indice + 1;
+    actualizarBoton();
     // El foco va al titulo de la fila nueva para seguir cargando con teclado.
     var titulo = fila.querySelector("input, select, textarea");
     if (titulo) titulo.focus();
+  });
+
+  contenedor.addEventListener("change", function (evento) {
+    if (evento.target.matches('input[name$="-DELETE"]')) {
+      actualizarBoton();
+    }
+  });
+  actualizarBoton();
+})();
+
+// --- Confirmar acciones destructivas ---------------------------------------
+// El link sigue apuntando a la pagina de confirmacion (funciona sin JS); esto
+// solo agrega un aviso nativo antes de navegar.
+(function () {
+  "use strict";
+
+  document.addEventListener("click", function (evento) {
+    var enlace = evento.target.closest("[data-confirm]");
+    if (!enlace) return;
+    if (!window.confirm(enlace.getAttribute("data-confirm"))) {
+      evento.preventDefault();
+    }
+  });
+})();
+
+// --- Copiar el enlace de una coleccion -------------------------------------
+(function () {
+  "use strict";
+
+  function copiar(texto) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(texto);
+    }
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement("textarea");
+      area.value = texto;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      var copiado = false;
+      try {
+        copiado = document.execCommand("copy");
+      } catch (error) {
+        copiado = false;
+      }
+      document.body.removeChild(area);
+      if (copiado) resolve();
+      else reject(new Error("No se pudo copiar"));
+    });
+  }
+
+  function avisar(boton, texto) {
+    var etiqueta = boton.querySelector("[data-copiar-texto]");
+    var estado = boton.querySelector("[data-copiar-estado]");
+    if (estado) estado.textContent = texto;
+    if (!etiqueta) return;
+    var original = etiqueta.textContent;
+    etiqueta.textContent = texto;
+    window.setTimeout(function () {
+      etiqueta.textContent = original;
+    }, 2000);
+  }
+
+  document.addEventListener("click", function (evento) {
+    var boton = evento.target.closest("[data-copiar-enlace]");
+    if (!boton) return;
+    var url = boton.getAttribute("data-url");
+    if (!url) return;
+    copiar(url)
+      .then(function () {
+        avisar(boton, "Enlace copiado");
+      })
+      .catch(function () {
+        window.prompt("Copiá el enlace de la colección:", url);
+      });
   });
 })();
 

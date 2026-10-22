@@ -4,10 +4,11 @@ from pathlib import Path
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.storage import default_storage
 from django.db.models import Avg, Count, F, OuterRef, Q
 from django.forms import modelformset_factory
+from django.forms.models import BaseModelFormSet
 from django.http import (
     FileResponse,
     Http404,
@@ -94,8 +95,23 @@ def _estrellas(puntuacion):
     return range(1, int(puntuacion or 0) + 1)
 
 
+TIPOS_MEDIA = {
+    "mp3": "audio/mpeg",
+    "mp4": "video/mp4",
+    "webm": "video/webm",
+}
+
+
 def _contenido_para_tipo(ruta):
-    """Tipo MIME de un archivo por su extension; binario si no se reconoce."""
+    """Tipo MIME de un archivo por su extension; binario si no se reconoce.
+
+    Las grabaciones van por tabla y no por ``mimetypes``: en Windows ese modulo
+    consulta el registro y puede devolver ``None`` para ``.webm``, con lo que el
+    navegador no reproduciria el archivo en el visor.
+    """
+    extension = Path(ruta).suffix.lower().lstrip(".")
+    if extension in TIPOS_MEDIA:
+        return TIPOS_MEDIA[extension]
     tipo, _ = mimetypes.guess_type(ruta)
     return tipo or "application/octet-stream"
 
@@ -308,10 +324,57 @@ class RegistroView(CreateView):
         return response
 
 
+MAX_ARCHIVOS_ADICIONALES = 4
+
+
+class ArchivoAdjuntoFormSet(BaseModelFormSet):
+    """Formset de adjuntos con un tope real de archivos.
+
+    ``validate_max`` no sirve aca: cuenta tambien las filas marcadas DELETE, asi
+    que borrar un adjunto e intentar subir otro en la misma edicion fallaria
+    aunque el total final no supere el maximo. Este clean cuenta solo los
+    archivos que quedan (los que ya existen y los nuevos con archivo).
+    """
+
+    def full_clean(self):
+        # BootstrapFormMixin consulta self.errors dentro del __init__ de cada
+        # form y eso dispara full_clean() ANTES de que el formset agregue el
+        # campo DELETE. El form queda cacheado como valido sin ese campo y
+        # marcar "borrar" no hace nada. Se invalida la cache para que la
+        # validacion real corra ya con DELETE presente.
+        for form in self.forms:
+            form._errors = None
+        super().full_clean()
+
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+        total = 0
+        for form in self.forms:
+            if not getattr(form, "cleaned_data", None):
+                continue
+            if form.cleaned_data.get("DELETE"):
+                continue
+            if form.instance.pk or form.cleaned_data.get("archivo"):
+                total += 1
+        if total > MAX_ARCHIVOS_ADICIONALES:
+            raise ValidationError(
+                "Podes adjuntar hasta %(maximo)d archivos adicionales "
+                "(%(total)d en total contando el archivo principal)."
+                % {
+                    "maximo": MAX_ARCHIVOS_ADICIONALES,
+                    "total": MAX_ARCHIVOS_ADICIONALES + 1,
+                }
+            )
+
+
 ArchivoFormSet = modelformset_factory(
     ArchivoApunte,
     form=ArchivoApunteForm,
+    formset=ArchivoAdjuntoFormSet,
     extra=1,
+    max_num=MAX_ARCHIVOS_ADICIONALES,
     can_delete=True,
 )
 
@@ -351,16 +414,27 @@ class ConArchivosFormSetMixin:
         context["archivo_formset"] = kwargs.get("archivo_formset") or self._formset()
         return context
 
-    def _guardar_archivos(self, apunte):
+    def _formset_valido(self):
+        """Valida la formset del POST y la deja lista para guardar.
+
+        Se llama desde ``form_valid`` (no desde ``post``) porque en el UpdateView
+        ``self.object`` todavia no existe cuando corre el post del mixin, y el
+        queryset de adjuntos saldria vacio.
+        """
         if not self._hay_formset_en_post():
-            return
-        formset = ArchivoFormSet(
+            self._archivo_formset = None
+            return True
+        self._archivo_formset = ArchivoFormSet(
             self.request.POST,
             self.request.FILES,
             prefix=self._formset_prefix,
             queryset=self._queryset_formset(),
         )
-        if not formset.is_valid():
+        return self._archivo_formset.is_valid()
+
+    def _guardar_archivos(self, apunte):
+        formset = getattr(self, "_archivo_formset", None)
+        if formset is None:
             return
         instancias = formset.save(commit=False)
         for borrado in formset.deleted_objects:
@@ -371,8 +445,11 @@ class ConArchivosFormSetMixin:
             archivo.save()
 
     def form_invalid(self, form):
+        formset = getattr(self, "_archivo_formset", None)
         return self.render_to_response(
-            self.get_context_data(form=form, archivo_formset=self._formset())
+            self.get_context_data(
+                form=form, archivo_formset=formset or self._formset()
+            )
         )
 
 
@@ -422,6 +499,8 @@ class ApunteCreateView(LoginRequiredMixin, ConArchivosFormSetMixin, CreateView):
         return super().get_success_url()
 
     def form_valid(self, form):
+        if not self._formset_valido():
+            return self.form_invalid(form)
         form.instance.usuario = self.request.user
         response = super().form_valid(form)
         self._guardar_archivos(self.object)
@@ -471,6 +550,9 @@ class ApunteDetailView(DetailView):
         # Las estrellas se arman en la vista: en el template no se puede comparar
         # un caracter de "12345" con un numero, {% if n <= promedio %} nunca entra.
         context["estrellas_promedio"] = _estrellas(context["promedio"])
+        # El template itera indices enteros: comparar contra los caracteres de
+        # "12345" nunca daba True y todas las estrellas salian vacias.
+        context["estrellas_rango"] = range(1, 6)
         for calificacion in calificaciones:
             calificacion.estrellas = _estrellas(calificacion.puntuacion)
         context["es_autor"] = apunte.usuario_id == self.request.user.id
@@ -536,13 +618,13 @@ def _servir_archivo(campo_archivo, inline=False):
     el bloqueo por sesion no depende de como el servidor web expone MEDIA_ROOT.
     """
     nombre = Path(campo_archivo.name).name
-    disposicion = "inline" if inline else "attachment"
+    # FileResponse arma el Content-Disposition con RFC 5987 cuando el nombre
+    # tiene acentos. Pasarlo a mano en headers lo duplicaba y rompia esos casos.
     return FileResponse(
         campo_archivo.open("rb"),
         as_attachment=not inline,
         filename=nombre,
         content_type=_contenido_para_tipo(nombre),
-        headers={"Content-Disposition": f'{disposicion}; filename="{nombre}"'},
     )
 
 
@@ -628,6 +710,8 @@ class ApunteUpdateView(LoginRequiredMixin, EsAutorMixin, ConArchivosFormSetMixin
     template_name = "apunte_form.html"
 
     def form_valid(self, form):
+        if not self._formset_valido():
+            return self.form_invalid(form)
         # Si el autor no subio un PDF nuevo, se conserva el que ya tenia:
         # el campo llega vacio y guardarlo asi dejaria el apunte sin archivo.
         archivo_nuevo = bool(form.cleaned_data.get("archivo"))
@@ -765,17 +849,25 @@ class ColeccionListView(LoginRequiredMixin, ListView):
     context_object_name = "colecciones"
 
     def get_queryset(self):
-        return (
+        queryset = (
             Coleccion.objects.filter(usuario=self.request.user)
             .annotate(total_apuntes=Count("apuntes"))
             .order_by("-fecha_creacion")
         )
+        busqueda = self.request.GET.get("q", "").strip()
+        if busqueda:
+            queryset = queryset.filter(
+                Q(titulo__icontains=busqueda)
+                | Q(descripcion__icontains=busqueda)
+            )
+        return queryset
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         colecciones = list(context["colecciones"])
         context["colecciones_publicas"] = [c for c in colecciones if c.es_publico]
         context["colecciones_privadas"] = [c for c in colecciones if not c.es_publico]
+        context["busqueda"] = self.request.GET.get("q", "").strip()
         return context
 
 

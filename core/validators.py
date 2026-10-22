@@ -6,12 +6,18 @@ sabe convertir una URL, el formulario tampoco deberia aceptarla.
 """
 
 import re
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
 TAMANIO_MAXIMO_ARCHIVO = 10 * 1024 * 1024  # 10 MB
+TAMANIO_MAXIMO_GRABACION = 50 * 1024 * 1024  # 50 MB para audio/video
+
+EXTENSIONES_AUDIO = {"mp3"}
+EXTENSIONES_VIDEO = {"mp4", "webm"}
+EXTENSIONES_GRABACION = EXTENSIONES_AUDIO | EXTENSIONES_VIDEO
 
 # Formatos academicos aceptados, ademas de PDF. El visor de detalle decide
 # luego si puede previsualizar el contenido o si solo muestra un icono.
@@ -25,6 +31,9 @@ EXTENSIONES_PERMITIDAS = [
     "png",
     "jpg",
     "jpeg",
+    "mp3",
+    "mp4",
+    "webm",
 ]
 
 PATRON_ID_VIDEO = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -85,9 +94,18 @@ def validar_url_youtube(url):
 
 
 def validar_tamanio_archivo(archivo):
-    """Impide que un usuario llene el disco con un archivo enorme."""
-    if archivo.size > TAMANIO_MAXIMO_ARCHIVO:
-        limite_mb = TAMANIO_MAXIMO_ARCHIVO // (1024 * 1024)
+    """Impide que un usuario llene el disco con un archivo enorme.
+
+    Las grabaciones (mp3/mp4/webm) admiten hasta 50 MB; el resto de los
+    formatos academicos se queda en 10 MB.
+    """
+    extension = Path(archivo.name or "").suffix.lower().lstrip(".")
+    if extension in EXTENSIONES_GRABACION:
+        limite = TAMANIO_MAXIMO_GRABACION
+    else:
+        limite = TAMANIO_MAXIMO_ARCHIVO
+    if archivo.size > limite:
+        limite_mb = limite // (1024 * 1024)
         raise ValidationError(
             _("El archivo supera el limite de %(limite)d MB."),
             code="archivo_muy_grande",

@@ -10,7 +10,7 @@
  * En desarrollo, si ves CSS viejo: DevTools > Application > Service Workers > Unregister.
  */
 
-const CACHE_VERSION = "v7";
+const CACHE_VERSION = "v8";
 const CACHE_ESTATICOS = `apuntes-estaticos-${CACHE_VERSION}`;
 const CACHE_NAVEGACION = `apuntes-navegacion-${CACHE_VERSION}`;
 

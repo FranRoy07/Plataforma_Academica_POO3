@@ -4,8 +4,10 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
+from urllib.parse import urlparse
 
 from django.conf import settings
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.template import Context, Template
@@ -29,7 +31,7 @@ from .models import (
     UsuarioCustom,
 )
 from .previews import generar_preview, icono_para_extension, preview_bytes
-from .validators import TAMANIO_MAXIMO_ARCHIVO
+from .validators import TAMANIO_MAXIMO_ARCHIVO, TAMANIO_MAXIMO_GRABACION
 
 PDF = b"%PDF-1.4 contenido de prueba"
 
@@ -44,6 +46,10 @@ def archivo_png(nombre="imagen.png"):
     bufer = BytesIO()
     Image.new("RGB", (24, 12), "red").save(bufer, format="PNG")
     return SimpleUploadedFile(nombre, bufer.getvalue(), content_type="image/png")
+
+
+def archivo_grabacion(nombre="clase.mp3", content_type="audio/mpeg"):
+    return SimpleUploadedFile(nombre, b"ID3" + b"0" * 32, content_type=content_type)
 
 
 def carrera(nombre, sigla="", orden=0):
@@ -195,7 +201,7 @@ class PwaTests(SimpleTestCase):
             encoding="utf-8"
         )
 
-        self.assertIn('const CACHE_VERSION = "v7";', sw)
+        self.assertIn('const CACHE_VERSION = "v8";', sw)
 
 
 class AccesibilidadTests(SimpleTestCase):
@@ -1762,3 +1768,399 @@ class AdminTests(TestCase):
         response = self.client.get(reverse("admin:core_apunte_changelist"))
 
         self.assertEqual(response.status_code, 302)
+
+
+class LimitesDeArchivosTests(DatosDePruebaMixin, TestCase):
+    """Tope de 5 archivos totales y grabaciones de hasta 50 MB."""
+
+    def _datos(self, titulo, total_formularios, **extra):
+        datos = {
+            "titulo": titulo,
+            "descripcion": "Descripcion",
+            "materia": self.materia.pk,
+            "url_youtube": "",
+            "es_publico": "on",
+            "archivos-TOTAL_FORMS": str(total_formularios),
+            "archivos-INITIAL_FORMS": "0",
+            "archivos-MIN_NUM_FORMS": "0",
+            "archivos-MAX_NUM_FORMS": "4",
+        }
+        datos.update(extra)
+        return datos
+
+    def _con_adjuntos(self, titulo, cantidad):
+        datos = self._datos(
+            titulo, cantidad, archivo=archivo_pdf("principal.pdf")
+        )
+        for indice in range(cantidad):
+            datos[f"archivos-{indice}-titulo_archivo"] = f"Parte {indice + 1}"
+            datos[f"archivos-{indice}-archivo"] = archivo_pdf(
+                f"parte{indice + 1}.pdf"
+            )
+        return datos
+
+    def test_acepta_cuatro_archivos_adicionales(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("apunte_nuevo"), self._con_adjuntos("Cuatro adjuntos", 4)
+        )
+
+        self.assertEqual(response.status_code, 302)
+        apunte = Apunte.objects.get(titulo="Cuatro adjuntos")
+        self.assertEqual(apunte.archivos_adicionales.count(), 4)
+
+    def test_rechaza_un_quinto_adjunto_sin_crear_el_apunte(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("apunte_nuevo"), self._con_adjuntos("Cinco adjuntos", 5)
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "hasta 4 archivos adicionales")
+        self.assertFalse(Apunte.objects.filter(titulo="Cinco adjuntos").exists())
+
+    def test_editar_puede_borrar_uno_y_agregar_otro(self):
+        adjunto = ArchivoApunte.objects.create(
+            apunte=self.apunte,
+            titulo_archivo="Parte vieja",
+            archivo=archivo_pdf("vieja.pdf"),
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("apunte_editar", kwargs={"pk": self.apunte.pk}),
+            {
+                "titulo": self.apunte.titulo,
+                "descripcion": self.apunte.descripcion,
+                "materia": self.materia.pk,
+                "url_youtube": "",
+                "es_publico": "on",
+                "archivos-TOTAL_FORMS": "2",
+                "archivos-INITIAL_FORMS": "1",
+                "archivos-MIN_NUM_FORMS": "0",
+                "archivos-MAX_NUM_FORMS": "4",
+                "archivos-0-id": adjunto.pk,
+                "archivos-0-titulo_archivo": "Parte vieja",
+                "archivos-0-DELETE": "on",
+                "archivos-1-titulo_archivo": "Parte nueva",
+                "archivos-1-archivo": archivo_pdf("nueva.pdf"),
+            },
+        )
+
+        self.assertRedirects(response, reverse("mis_apuntes"))
+        self.assertFalse(ArchivoApunte.objects.filter(pk=adjunto.pk).exists())
+        self.assertEqual(self.apunte.archivos_adicionales.count(), 1)
+        self.assertEqual(
+            self.apunte.archivos_adicionales.first().titulo_archivo, "Parte nueva"
+        )
+
+    def test_acepta_una_grabacion_de_audio(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("apunte_nuevo"),
+            self._datos(
+                "Clase grabada", 0, archivo=archivo_grabacion("clase.mp3")
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        apunte = Apunte.objects.get(titulo="Clase grabada")
+        self.assertTrue(apunte.archivo.name.endswith(".mp3"))
+
+    def test_acepta_una_grabacion_de_video_webm(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("apunte_nuevo"),
+            self._datos(
+                "Clase en video",
+                0,
+                archivo=archivo_grabacion("clase.webm", "video/webm"),
+            ),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            Apunte.objects.get(titulo="Clase en video").archivo.name.endswith(
+                ".webm"
+            )
+        )
+
+    def test_rechaza_una_grabacion_de_mas_de_50_mb(self):
+        self.client.force_login(self.user)
+        enorme = SimpleUploadedFile(
+            "clase.mp3",
+            b"ID3" + b"0" * TAMANIO_MAXIMO_GRABACION,
+            content_type="audio/mpeg",
+        )
+
+        response = self.client.post(
+            reverse("apunte_nuevo"),
+            self._datos("Grabacion gigante", 0, archivo=enorme),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "supera el limite de 50 MB")
+        self.assertFalse(
+            Apunte.objects.filter(titulo="Grabacion gigante").exists()
+        )
+
+    def test_el_visor_sirve_el_audio_con_su_mime(self):
+        self.client.force_login(self.user)
+        self.client.post(
+            reverse("apunte_nuevo"),
+            self._datos(
+                "Audio reproducible", 0, archivo=archivo_grabacion("clase.mp3")
+            ),
+        )
+        apunte = Apunte.objects.get(titulo="Audio reproducible")
+
+        response = self.client.get(
+            reverse("apunte_visor", kwargs={"pk": apunte.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "audio/mpeg")
+
+    def test_el_detalle_muestra_el_reproductor_de_audio(self):
+        self.client.force_login(self.user)
+        self.client.post(
+            reverse("apunte_nuevo"),
+            self._datos(
+                "Audio con player", 0, archivo=archivo_grabacion("clase.mp3")
+            ),
+        )
+        apunte = Apunte.objects.get(titulo="Audio con player")
+
+        response = self.client.get(apunte.get_absolute_url())
+
+        self.assertContains(response, "<audio controls")
+
+
+class DescargasTests(DatosDePruebaMixin, TestCase):
+    def test_el_archivo_principal_con_acentos_usa_rfc5987(self):
+        self.apunte.archivo = archivo_pdf("Práctica 1.pdf")
+        self.apunte.save(update_fields=["archivo"])
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("attachment", response["Content-Disposition"])
+        self.assertIn("filename*=utf-8''", response["Content-Disposition"])
+
+    def test_el_adjunto_con_acentos_usa_rfc5987(self):
+        adjunto = ArchivoApunte.objects.create(
+            apunte=self.apunte,
+            titulo_archivo="Guia",
+            archivo=archivo_pdf("Guía 2.pdf"),
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("archivo_descargar", kwargs={"pk": adjunto.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("filename*=utf-8''", response["Content-Disposition"])
+
+    def test_el_archivo_principal_requiere_sesion(self):
+        response = self.client.get(
+            reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertRedirects(
+            response,
+            f"{reverse('login')}?next={reverse('apunte_descargar', kwargs={'pk': self.apunte.pk})}",
+        )
+
+
+class DetalleUiTests(DatosDePruebaMixin, TestCase):
+    def test_las_estrellas_del_promedio_se_llenan(self):
+        CalificacionComentario.objects.create(
+            apunte=self.apunte,
+            usuario=self.user,
+            puntuacion=4,
+            comentario="Muy util",
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.apunte.get_absolute_url())
+
+        html = response.content.decode()
+        resumen = html.split('class="au-estrellas small mb-1"', 1)[1].split(
+            "</div>", 1
+        )[0]
+        self.assertEqual(resumen.count("bi-star-fill"), 4)
+        self.assertEqual(
+            resumen.count('<i class="bi bi-star" aria-hidden="true"></i>'), 1
+        )
+
+    def test_el_detalle_trae_la_confirmacion_al_borrar(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.apunte.get_absolute_url())
+
+        self.assertContains(response, "data-confirm=")
+
+    def test_mis_apuntes_trae_la_confirmacion_al_borrar(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("mis_apuntes"))
+
+        self.assertContains(response, "data-confirm=")
+
+    def test_el_css_de_la_preview_no_deja_recuadro_de_fondo(self):
+        css = (settings.BASE_DIR / "static" / "css" / "app.css").read_text(
+            encoding="utf-8"
+        )
+
+        bloque = css.split(".au-media .au-preview-img {")[1].split("}")[0]
+        self.assertIn("width: auto", bloque)
+        self.assertIn("margin-inline: auto", bloque)
+        self.assertNotIn("background-color", bloque)
+
+    def test_el_js_copia_enlaces_y_confirma_borrados(self):
+        js = (settings.BASE_DIR / "static" / "js" / "app.js").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("data-copiar-enlace", js)
+        self.assertIn("navigator.clipboard", js)
+        self.assertIn("[data-confirm]", js)
+
+
+class BusquedaColeccionesTests(DatosDePruebaMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.finales = Coleccion.objects.create(
+            titulo="Finales de POO",
+            descripcion="Parciales viejos",
+            usuario=self.user,
+        )
+        self.redes = Coleccion.objects.create(
+            titulo="Teoria de redes",
+            descripcion="Apuntes de la materia",
+            usuario=self.user,
+        )
+        self.client.force_login(self.user)
+
+    def test_busca_por_titulo(self):
+        response = self.client.get(reverse("colecciones") + "?q=poo")
+
+        self.assertContains(response, "Finales de POO")
+        self.assertNotContains(response, "Teoria de redes")
+
+    def test_busca_por_descripcion(self):
+        response = self.client.get(reverse("colecciones") + "?q=parciales")
+
+        self.assertContains(response, "Finales de POO")
+        self.assertNotContains(response, "Teoria de redes")
+
+    def test_sin_resultados_muestra_un_mensaje(self):
+        response = self.client.get(reverse("colecciones") + "?q=quimica")
+
+        self.assertContains(response, "No encontramos colecciones")
+        self.assertContains(response, "Limpiar búsqueda")
+
+    def test_la_lista_y_el_detalle_ofrecen_copiar_enlace(self):
+        response = self.client.get(reverse("colecciones"))
+        self.assertContains(response, "data-copiar-enlace")
+
+        response = self.client.get(
+            reverse("coleccion_detail", kwargs={"pk": self.finales.pk})
+        )
+        self.assertContains(response, "data-copiar-enlace")
+
+
+class RegistroEmailObligatorioTests(DatosDePruebaMixin, TestCase):
+    def test_sin_email_no_se_crea_la_cuenta(self):
+        response = self.client.post(
+            reverse("registro"),
+            {
+                "username": "sinmail",
+                "first_name": "Sin",
+                "last_name": "Mail",
+                "email": "",
+                "carrera": self.carrera.pk,
+                "password1": "Una-clave-segura-123",
+                "password2": "Una-clave-segura-123",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(UsuarioCustom.objects.filter(username="sinmail").exists())
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+)
+class RecuperacionPasswordTests(TestCase):
+    def setUp(self):
+        self.user = UsuarioCustom.objects.create_user(
+            username="reset",
+            email="reset@example.com",
+            password="Clave-vieja-123",
+        )
+
+    def _enlace_de_recuperacion(self):
+        self.client.post(
+            reverse("password_reset"), {"email": self.user.email}
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        cuerpo = mail.outbox[0].body
+        coincidencia = re.search(r"http://testserver(/recuperar/[^\s]+)", cuerpo)
+        self.assertIsNotNone(coincidencia)
+        return coincidencia.group(1)
+
+    def test_envia_un_email_con_el_enlace(self):
+        ruta = self._enlace_de_recuperacion()
+
+        self.assertIn("/recuperar/", ruta)
+        self.assertIn("Apuntes U", mail.outbox[0].subject)
+
+    def test_el_formulario_de_recuperacion_usa_bootstrap(self):
+        response = self.client.get(reverse("password_reset"))
+
+        self.assertContains(response, 'class="form-control"')
+
+    def test_el_enlace_permite_cambiar_la_password(self):
+        ruta = self._enlace_de_recuperacion()
+
+        response = self.client.get(ruta)
+        self.assertEqual(response.status_code, 302)
+        ruta_formulario = urlparse(response["Location"]).path
+
+        response = self.client.get(ruta_formulario)
+        self.assertContains(response, 'class="form-control"')
+
+        response = self.client.post(
+            ruta_formulario,
+            {
+                "new_password1": "Clave-nueva-456",
+                "new_password2": "Clave-nueva-456",
+            },
+        )
+
+        self.assertRedirects(response, "/recuperar/completo/")
+        self.assertTrue(
+            self.client.login(username="reset", password="Clave-nueva-456")
+        )
+
+
+class PreviewGrabacionesTests(DatosDePruebaMixin, TestCase):
+    def test_iconos_de_grabaciones(self):
+        self.assertEqual(
+            icono_para_extension("clase.mp3"), "bi-file-earmark-music"
+        )
+        self.assertEqual(
+            icono_para_extension("clase.mp4"), "bi-file-earmark-play"
+        )
+        self.assertEqual(
+            icono_para_extension("clase.webm"), "bi-file-earmark-play"
+        )

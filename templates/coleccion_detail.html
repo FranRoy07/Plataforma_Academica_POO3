@@ -23,8 +23,14 @@
       <h1 class="au-hero-title mb-2">{{ coleccion.titulo }}</h1>
       {% if coleccion.descripcion %}<p class="mb-0">{{ coleccion.descripcion|linebreaks }}</p>{% endif %}
 
-      {% if es_duenio %}
-        <div class="d-flex flex-wrap gap-2 mt-4">
+      <div class="d-flex flex-wrap gap-2 mt-4">
+        <button type="button" class="btn btn-outline-secondary btn-sm"
+                data-copiar-enlace data-url="{{ request.build_absolute_uri }}">
+          <i class="bi bi-link-45deg" aria-hidden="true"></i>
+          <span data-copiar-texto>Copiar enlace</span>
+          <span class="visually-hidden" role="status" data-copiar-estado></span>
+        </button>
+        {% if es_duenio %}
           <a class="btn btn-primary btn-sm" href="{% url 'apunte_nuevo' %}?coleccion={{ coleccion.pk }}&next={% url 'coleccion_detail' coleccion.pk %}">
             <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Subir apunte
           </a>
@@ -34,8 +40,8 @@
           <a class="btn btn-outline-danger btn-sm" href="{% url 'coleccion_borrar' coleccion.pk %}">
             <i class="bi bi-trash" aria-hidden="true"></i> Eliminar
           </a>
-        </div>
-      {% endif %}
+        {% endif %}
+      </div>
     </div>
   </div>
 

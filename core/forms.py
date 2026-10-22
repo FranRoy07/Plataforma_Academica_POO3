@@ -49,6 +49,26 @@ class LoginForm(BootstrapFormMixin, auth_forms.AuthenticationForm):
     )
 
 
+class RecuperarPasswordForm(BootstrapFormMixin, auth_forms.PasswordResetForm):
+    """Pide el email para enviar el enlace de recuperacion, con estilos."""
+
+    email = forms.EmailField(
+        label="Email",
+        max_length=254,
+        widget=forms.EmailInput(
+            attrs={"autocomplete": "email", "autofocus": True}
+        ),
+    )
+
+
+class NuevaPasswordForm(BootstrapFormMixin, auth_forms.SetPasswordForm):
+    """Define la contrasena nueva desde el enlace del correo, con estilos."""
+
+    new_password1, new_password2 = auth_forms.SetPasswordMixin.create_password_fields(
+        label1="Nueva contraseña", label2="Repetir nueva contraseña"
+    )
+
+
 class RegistroForm(BootstrapFormMixin, auth_forms.UserCreationForm):
     # Se redeclaran los dos campos de contraseña para ponerlos en español.
     # No alcanza con asignar self.fields["password2"].label en __init__: el
@@ -125,7 +145,14 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
                     "placeholder": "https://www.youtube.com/watch?v=... o https://youtu.be/..."
                 }
             ),
-            "archivo": forms.FileInput(attrs={"accept": ".pdf,.txt,.csv,.pptx,.docx,.xlsx,.png,.jpg,.jpeg"}),
+            "archivo": forms.FileInput(
+                attrs={
+                    "accept": (
+                        ".pdf,.txt,.csv,.pptx,.docx,.xlsx,.png,.jpg,.jpeg,"
+                        ".mp3,.mp4,.webm"
+                    )
+                }
+            ),
         }
 
     def __init__(self, *args, usuario=None, **kwargs):
@@ -143,6 +170,10 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
         self.fields["es_publico"].label = "Apunte publico"
         self.fields["es_publico"].help_text = (
             "Desmarcalo para que solo vos puedas verlo."
+        )
+        self.fields["archivo"].help_text = (
+            "PDF, TXT, CSV, Office o imagenes hasta 10 MB. "
+            "Grabaciones MP3/MP4/WebM hasta 50 MB."
         )
         # El picker de colecciones solo ofrece las del propio usuario. En el GET
         # el queryset no se toca en full_clean, asi que se ajusta aca.
@@ -196,9 +227,21 @@ class ArchivoApunteForm(BootstrapFormMixin, forms.ModelForm):
                 attrs={"placeholder": "Ej. Practica 1, Parte 2, Teoria"}
             ),
             "archivo": forms.FileInput(
-                attrs={"accept": ".pdf,.txt,.csv,.pptx,.docx,.xlsx,.png,.jpg,.jpeg"}
+                attrs={
+                    "accept": (
+                        ".pdf,.txt,.csv,.pptx,.docx,.xlsx,.png,.jpg,.jpeg,"
+                        ".mp3,.mp4,.webm"
+                    )
+                }
             ),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["archivo"].help_text = (
+            "PDF, TXT, CSV, Office o imagenes hasta 10 MB. "
+            "Grabaciones MP3/MP4/WebM hasta 50 MB."
+        )
 
 
 class ApunteEditForm(ApunteForm):
@@ -216,7 +259,7 @@ class ApunteEditForm(ApunteForm):
         self.fields.pop("colecciones", None)
         self.fields["archivo"].required = False
         self.fields["archivo"].help_text = (
-            "Dejalo vacio para conservar el PDF que ya tenes subido."
+            "Dejalo vacio para conservar el archivo que ya tenes subido."
         )
 
 
