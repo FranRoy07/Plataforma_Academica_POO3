@@ -55,3 +55,33 @@ def es_audio_filtro(nombre):
 def es_video_filtro(nombre):
     """True para grabaciones de video (mp4/webm)."""
     return es_video(nombre)
+
+
+@register.simple_tag
+def rango_paginacion(paginator, numero_actual, vecinos=2):
+    """Paginas cercanas a la actual, con None como separador de elipsis.
+
+    Iterar ``paginator.page_range`` completo arma una fila enorme cuando hay
+    cientos de apuntes. Este helper deja primera, ultima y un entorno de la
+    pagina actual; el template convierte los None en "...".
+    """
+    if not paginator or paginator.num_pages <= 0:
+        return []
+    total = paginator.num_pages
+    actual = min(max(int(numero_actual), 1), total)
+    if total <= (vecinos * 2 + 5):
+        return list(range(1, total + 1))
+
+    inicio = max(1, actual - vecinos)
+    fin = min(total, actual + vecinos)
+    paginas = []
+    if inicio > 1:
+        paginas.append(1)
+        if inicio > 2:
+            paginas.append(None)
+    paginas.extend(range(inicio, fin + 1))
+    if fin < total:
+        if fin < total - 1:
+            paginas.append(None)
+        paginas.append(total)
+    return paginas

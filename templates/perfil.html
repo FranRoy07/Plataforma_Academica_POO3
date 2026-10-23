@@ -20,8 +20,8 @@
           <div class="row g-3 mt-4">
             <div class="col-6 col-md-4">
               <div class="au-stat">
-                <span class="au-stat-num">{{ apuntes|length }}</span>
-                <span class="au-stat-label">Apunte{{ apuntes|length|pluralize:"s" }}</span>
+                <span class="au-stat-num">{{ total_apuntes }}</span>
+                <span class="au-stat-label">Apunte{{ total_apuntes|pluralize:"s" }}</span>
               </div>
             </div>
             <div class="col-6 col-md-4">
@@ -115,6 +115,8 @@
           </div>
         {% endfor %}
       </div>
+
+      {% include "includes/paginacion.html" with aria_label="Paginación de mis apuntes" %}
     </div>
   </section>
 {% endblock %}

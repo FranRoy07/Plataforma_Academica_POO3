@@ -32,7 +32,7 @@
           <div class="card-body d-flex flex-column p-4">
             <p class="mb-3">
               <span class="au-badge-materia">{{ apunte.materia.nombre }}</span>
-              <span class="text-secondary small ms-2">{{ apunte.materia.codigo }} · {{ apunte.anio_mostrado }}.º</span>
+              <span class="text-secondary small ms-2">{{ apunte.materia.codigo }} · {{ apunte.anio_mostrado_etiqueta }}</span>
               <span class="au-badge-pdf ms-2"><i class="bi {{ apunte.archivo.name|icono_archivo }}" aria-hidden="true"></i> {{ apunte.archivo.name|extension_archivo|upper }}</span>
               {% if not apunte.es_publico %}
                 <span class="badge text-bg-secondary ms-2"><i class="bi bi-lock-fill" aria-hidden="true"></i> Privado</span>
@@ -40,7 +40,7 @@
             </p>
 
             <h2 class="h5 card-title mb-2">
-              <a class="stretched-link text-body text-decoration-none" href="{% url 'apunte_detail' apunte.pk %}">
+              <a class="text-body text-decoration-none" href="{% url 'apunte_detail' apunte.pk %}">
                 {{ apunte.titulo }}
               </a>
             </h2>
@@ -99,39 +99,7 @@
     {% endfor %}
       </div>
 
-      {% if page_obj.has_other_pages %}
-        <nav class="mt-5" aria-label="Paginación de apuntes">
-      <ul class="pagination justify-content-center mb-0">
-        <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
-          {% if page_obj.has_previous %}
-            <a class="page-link" href="{% querystring page=page_obj.previous_page_number %}" aria-label="Página anterior">
-              <i class="bi bi-chevron-left" aria-hidden="true"></i>
-            </a>
-          {% else %}
-            <span class="page-link" aria-hidden="true"><i class="bi bi-chevron-left"></i></span>
-          {% endif %}
-        </li>
-        {% for numero in page_obj.paginator.page_range %}
-          {% if numero == page_obj.number %}
-            <li class="page-item active" aria-current="page"><span class="page-link">{{ numero }}</span></li>
-          {% else %}
-            <li class="page-item">
-              <a class="page-link" href="{% querystring page=numero %}">{{ numero }}</a>
-            </li>
-          {% endif %}
-        {% endfor %}
-        <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
-          {% if page_obj.has_next %}
-            <a class="page-link" href="{% querystring page=page_obj.next_page_number %}" aria-label="Página siguiente">
-              <i class="bi bi-chevron-right" aria-hidden="true"></i>
-            </a>
-          {% else %}
-            <span class="page-link" aria-hidden="true"><i class="bi bi-chevron-right"></i></span>
-          {% endif %}
-        </li>
-      </ul>
-        </nav>
-      {% endif %}
+      {% include "includes/paginacion.html" with aria_label="Paginación de apuntes" %}
     </div>
   </div>
 {% endblock %}

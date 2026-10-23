@@ -1,24 +1,23 @@
 /* Service worker de Apuntes U.
  *
  * Estrategia:
- *  - navegaciones (HTML): network-first, fallback a cache y por ultimo offline.html.
- *    Asi una recarga siempre trae la version fresca del servidor en desarrollo.
+ *  - navegaciones (HTML): siempre red; si no hay conexion, offline.html.
+ *    No se cachean paginas: la home y el detalle cambian segun la sesion y
+ *    guardarlas dejaria apuntes privados o datos personales en el telefono.
  *  - estaticos y CDN: stale-while-revalidate, sin bloquear la respuesta.
  *  - /media/ (PDFs): nunca se cachean; ocupan mucho y son del usuario.
  *
- * Para invalidar todo despues de un deploy, cambiá CACHE_VERSION.
+ * Para invalidar todo despues de un deploy, cambiar CACHE_VERSION.
  * En desarrollo, si ves CSS viejo: DevTools > Application > Service Workers > Unregister.
  */
 
-const CACHE_VERSION = "v8";
+const CACHE_VERSION = "v9";
 const CACHE_ESTATICOS = `apuntes-estaticos-${CACHE_VERSION}`;
-const CACHE_NAVEGACION = `apuntes-navegacion-${CACHE_VERSION}`;
 
 const PRECARGA = [
   "/static/css/app.css",
   "/static/js/app.js",
   "/static/offline.html",
-  "/",
 ];
 
 const ORIGENES_EXTERNOS = [
@@ -70,24 +69,14 @@ self.addEventListener("fetch", (evento) => {
 
   if (request.mode === "navigate") {
     evento.respondWith(
-      fetch(request)
-        .then((respuesta) => {
-          const copia = respuesta.clone();
-          caches.open(CACHE_NAVEGACION).then((cache) => cache.put(request, copia));
-          return respuesta;
-        })
-        .catch(async () => {
-          const cache = await caches.open(CACHE_NAVEGACION);
-          return (
-            (await cache.match(request)) ||
-            (await cache.match("/")) ||
-            (await caches.match("/static/offline.html")) ||
-            new Response("Sin conexion", {
-              status: 503,
-              headers: { "Content-Type": "text/plain; charset=utf-8" },
-            })
-          );
-        })
+      fetch(request).catch(
+        async () =>
+          (await caches.match("/static/offline.html")) ||
+          new Response("Sin conexion", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          })
+      )
     );
     return;
   }

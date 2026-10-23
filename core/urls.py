@@ -6,6 +6,7 @@ from .forms import LoginForm, NuevaPasswordForm, RecuperarPasswordForm
 
 urlpatterns = [
     path("", views.ApunteListView.as_view(), name="home"),
+    path("sw.js", views.ServiceWorkerView.as_view(), name="service_worker"),
     path(
         "api/buscar-academico/",
         views.BuscarAcademicoView.as_view(),
@@ -77,6 +78,16 @@ urlpatterns = [
         "apuntes/<int:apunte_pk>/comentario/nuevo/",
         views.ApunteComentarioCreateView.as_view(),
         name="apunte_comentario_nuevo",
+    ),
+    path(
+        "apuntes/<int:apunte_pk>/comentario/<int:pk>/editar/",
+        views.ApunteComentarioUpdateView.as_view(),
+        name="apunte_comentario_editar",
+    ),
+    path(
+        "apuntes/<int:apunte_pk>/comentario/<int:pk>/borrar/",
+        views.ApunteComentarioDeleteView.as_view(),
+        name="apunte_comentario_borrar",
     ),
     # Preview de la 1.ª pagina: publica, es lo unico del PDF que ve el anonimo.
     path(

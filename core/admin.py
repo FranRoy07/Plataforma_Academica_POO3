@@ -99,8 +99,8 @@ class ApunteAdmin(admin.ModelAdmin):
 
 @admin.register(CalificacionComentario)
 class CalificacionComentarioAdmin(admin.ModelAdmin):
-    list_display = ("apunte", "usuario", "puntuacion", "fecha")
-    list_filter = ("puntuacion", "fecha")
+    list_display = ("apunte", "usuario", "puntuacion", "fecha", "fecha_edicion")
+    list_filter = ("puntuacion", "fecha", "fecha_edicion")
     autocomplete_fields = ("apunte",)
     search_fields = ("apunte__titulo", "usuario__username", "comentario")
     list_select_related = ("apunte", "usuario")

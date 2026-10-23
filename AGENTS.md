@@ -13,7 +13,7 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vía de arranque del 
 ```
 
 - Preferí el intérprete del venv explícitamente (`.venv\Scripts\python.exe`) en vez de asumir un `python` global.
-- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 107 tests, ~180 s.
+- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 168 tests, ~250 s.
   Un solo test: `.\.venv\Scripts\python.exe manage.py test core.tests.PlataformaViewsTests.test_home_lists_notes_and_searches_by_subject`
 - Antes de dar por terminado: `manage.py check` + `manage.py test`.
 - Con `DJANGO_DEBUG=0` y una `DJANGO_SECRET_KEY` real, `manage.py check --deploy` sale limpio.
@@ -25,10 +25,12 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vía de arranque del 
 
 - `config/` — settings y URLs raíz. `config/urls.py` sirve media solo con `DEBUG=True`.
 - `core/` — la única app. `models.py`, `views.py`, `forms.py`, `urls.py`, `admin.py`, `validators.py`,
-  `previews.py`, `busqueda_academica.py`, `templatetags/apuntes_extras.py`,
+  `previews.py`, `signals.py`, `busqueda_academica.py`, `templatetags/apuntes_extras.py`,
   `management/commands/` (`cargar_datos_iniciales`, `generar_iconos`, `generar_previews`).
 - `templates/` y `static/` — **en la raíz del proyecto, no dentro de `core/`** (`TEMPLATES["DIRS"]` y `STATICFILES_DIRS`).
-  Bootstrap 5.3.3 + Bootstrap Icons vía CDN, no hay npm. Lo propio: `static/css/app.css`, `static/js/app.js`.
+  Bootstrap 5.3.3 + Bootstrap Icons vía CDN, no hay npm. Los `<link>`/`<script>` de CDN llevan `integrity`
+  (SHA-384) + `crossorigin="anonymous"`; si actualizás una versión, recalculá el hash en vez de borrar el atributo.
+  Lo propio: `static/css/app.css`, `static/js/app.js`.
 - `db.sqlite3`, `media/` y `staticfiles/` están gitignored; no los commitees.
 
 ## Convenciones del proyecto
@@ -87,7 +89,9 @@ Al agregar campos al detalle, decime vos si van del lado público o del lado blo
 `{% if %}` en el template. **No** agregues `LoginRequiredMixin` a `ApunteDetailView`: el detalle es público
 por diseño, el bloqueo es de contenido, no de vista. `ApunteCreateView` sí lleva `LoginRequiredMixin`
 (anónimo → `302` a `/login/?next=/apuntes/nuevo/`, cubierto por `test_upload_requires_authentication`).
-El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
+El gating de la descripción y del video es **de template**; el de los archivos es real en las vistas
+(`ApunteArchivoView`, `ApunteArchivoVisorView`, `ArchivoAdjuntoView`, `ArchivoAdjuntoVisorView`). Ver la
+advertencia de `/media/` en "Trampas".
 
 ## Visibilidad de los apuntes (público / privado)
 
@@ -148,7 +152,9 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
   `request.FILES.get("foto_perfil")` y `cleaned_data["eliminar_foto"]`; si hay foto nueva o está
   marcado, se borra el archivo viejo con `default_storage.delete(self._foto_anterior)`, y si no hay
   foto nueva, `form.instance.foto_perfil = None` (vuelve a DiceBear). **La foto nueva gana** sobre
-  el checkbox.
+  el checkbox. `core/signals.py` también limpia archivos reemplazados/borrados.
+- `PerfilForm.email` es obligatorio y único (case-insensitive; `clean_email`). La foto acepta
+  JPG/JPEG/PNG/WebP y **hasta 5 MB** (`validar_tamanio_foto` en `core/validators.py`).
 
 ## Recuperación de contraseña
 
@@ -162,10 +168,28 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - Los tests de reset usan `override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")`
   y leen `mail.outbox`; no se manda correo real.
 
+## Comentarios y calificaciones
+
+- Un usuario califica y comenta una sola vez por apunte (`CalificacionComentario`), y **no puede calificar su
+  propio apunte**. La validación vive en `CalificacionComentarioForm.clean()`.
+- **El autor del comentario puede editarlo y borrarlo**, sin límite de tiempo. La edición cambia puntuación y
+  texto; el borrado es definitivo (POST, sin "papelera"). Nadie más puede hacerlo: ni el autor del apunte ni
+  staff. `ApunteComentarioUpdateView`/`DeleteView` filtran por `usuario=request.user` y devuelven **404** a
+  terceros; la moderación se hace desde el admin.
+- `CalificacionComentario.fecha_edicion` (nullable) se setea **solo si `form.has_changed()`**; el detalle muestra
+  el badge "Editado" con la fecha en el `title`. Editar sin cambios no marca el comentario.
+- Borrar un comentario elimina en cascada sus `Reporte` (`Reporte.comentario` es FK con `CASCADE`).
+- El CRUD vive en `apunte_detail.html` (`#comentarios`), con `data-confirm` en el botón de borrar. Las rutas son
+  `apunte_comentario_nuevo`, `apunte_comentario_editar` y `apunte_comentario_borrar`.
+
 ## Reportes
 
 - `Reporte` apunta a un `apunte` **XOR** un `comentario` (CheckConstraint `reporte_apunta_a_un_solo_objeto`);
   `elemento` distingue apunte/video/comentario. El "video" es un reporte del apunte con `elemento="video"`.
+  El constraint `reporte_elemento_coherente` exige que `elemento="comentario"` apunte al comentario y que
+  `elemento` apunte/video apunte al apunte.
+- `ReporteCreateView` valida el `tipo` contra `Reporte.Elementos.values` y, para `"video"`, exige que el apunte
+  tenga una URL de YouTube válida.
 - `ReporteCreateView` (`/reportes/<tipo>/<pk>/nuevo/`) exige sesión y solo reporta contenido visible (usa
   `_apuntes_visibles`). Un reporte pendiente duplicado del mismo usuario no se recrea.
 - `ReporteListView` (`/reportes/`) muestra solo los reportes del usuario en sesión. La revisión (`estado`)
@@ -228,9 +252,13 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 ## PWA (instalable en el celular)
 
 - `static/manifest.json`, `static/js/sw.js`, `static/js/app.js`, `static/offline.html`, `static/icons/*.png`.
+- El SW se sirve desde `/sw.js` con `ServiceWorkerView` (`core/views.py`) y `Service-Worker-Allowed: /`; se
+  registra así en `app.js`. Registrarlo en `/static/js/sw.js` lo dejaba controlando solo `/static/js/`.
 - Los iconos PNG **se generan por código**: `manage.py generar_iconos` (usa Pillow, ya dependencia). Corrélo si cambiás el color de la marca o agregás un tamaño; después commiteá los PNG.
 - Para invalidar cachés tras un deploy, cambiá `CACHE_VERSION` en `static/js/sw.js`.
-- El SW solo se registra en contexto seguro (https o localhost). Navegaciones van **network-first** a propósito: en desarrollo una recarga siempre trae el CSS fresco. Si aun así ves CSS viejo: DevTools → Application → Service Workers → Unregister.
+- El SW solo se registra en contexto seguro (https o localhost). Navegaciones van **network-only** y, si no hay
+  red, caen a `offline.html`: no se cachean HTML ni páginas privadas. En desarrollo una recarga siempre trae el
+  CSS fresco. Si aun así ves CSS viejo: DevTools → Application → Service Workers → Unregister.
 - Selectores del botón de tema anclan en `html[data-bs-theme=...]`, **no** en `[data-bs-theme=...]`: el `<nav>` también lleva `data-bs-theme="dark"` y sin anclar en `html` los dos iconos quedan visibles.
 - Botón "Instalar app": `#btn-instalar` en `templates/base.html` es la señal de que la app es una PWA, así que **se muestra siempre** (icono `bi-phone`, `aria-label` propio y `aria-describedby` a `#ayuda-instalar`). Al apretarlo **siempre se ofrece la instalación**, pero cómo depende del navegador:
   - Con `beforeinstallprompt` capturado: va al prompt nativo y se oculta el botón si lo aceptaron. El evento es de un solo uso: después de `prompt()` el navegador lo descarta.
@@ -241,7 +269,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - **El tiempo en milisegundos vive solo en el JS**: `MS_POPUP` se pasa al CSS como `--au-toast-duracion` para que la barra y el auto-cierre no se desincronicen.
 - El `preventDefault()` en `beforeinstallprompt` es **obligatorio**: sin él el navegador muestra su propio minibanner y el botón nunca dispara.
 - `ocultar()` corre cuando `display-mode: standalone` o con el evento `appinstalled`.
-- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, y que `CACHE_VERSION` sea `"v8"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
+- `PwaTests` es la red de seguridad de esto: asserta que el botón no arranque con `d-none`, que tenga nombre accesible, que el popup sea `position: fixed` sin `margin`, que `/sw.js` se sirva desde la raíz con `Service-Worker-Allowed: /` y que `CACHE_VERSION` sea `"v9"`. Si tocás el SW o el template sin bumpear la versión, los teléfonos ya instalados siguen viendo la versión vieja.
 - **La PWA web es suficiente** para el alcance del TP: instalable desde Chrome (Android) y Safari (iOS) sin
   build ni tienda. Si algún día se pide un `.apk`, es un paso aparte con Bubblewrap/TWA y **requiere un
   dominio HTTPS público** para que Google valide el asset link; no se puede empaquetar apuntando a
@@ -251,13 +279,13 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 
 - `AUTH_USER_MODEL = "core.UsuarioCustom"`. Cambiar el modelo de usuario o sus campos requiere migración nueva; borrar migraciones de `core` rompe la DB.
 - Agregar un campo a un modelo NO crea la migración solo. Siempre `makemigrations core` junto al cambio de `models.py` (el CI corre `makemigrations --check` y falla si te olvidaste).
-- El listado pagina de a 12 (`PUNTOS_POR_PAGINA`). En el template nunca llames `page_obj.previous_page_number` / `next_page_number` sin `{% if page_obj.has_previous %}` / `has_next %}`: si no existen esas páginas, Django lanza `EmptyPage` y el 500 revienta la vista.
+- El listado pagina de a 12 (`PUNTOS_POR_PAGINA`). En el template nunca llames `page_obj.previous_page_number` / `next_page_number` sin `{% if page_obj.has_previous %}` / `has_next %}`: si no existen esas páginas, Django lanza `EmptyPage` y el 500 revienta la vista. La fila de páginas se arma con `{% rango_paginacion %}` (en `apuntes_extras.py`), que deja primera/última y un entorno de la actual en vez de cientos de botones. El bloque reusable está en `templates/includes/paginacion.html`; `home`, `mis_apuntes`, perfiles y reportes paginan de a 12. En `perfil`/`perfil_publico` el total sale de `total_apuntes`, no de `apuntes|length` (que ahora es solo la página).
 - La conversión de URL de YouTube a embed vive en el filtro `youtube_embed` de `core/templatetags/apuntes_extras.py`, no en las vistas.
-- `settings.py` lee `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_LOG_LEVEL` y `DJANGO_SECURE_PROXY_HEADER` del entorno. No hay `.env` automático: exportá las variables (ver `.env.example`). Con `DEBUG=0` se activan `SECURE_SSL_REDIRECT`, cookies seguras y HSTS.
+- `settings.py` lee `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_LOG_LEVEL` y `DJANGO_SECURE_PROXY_HEADER` del entorno. No hay `.env` automático: exportá las variables (ver `.env.example`). Con `DEBUG=0` se activan `SECURE_SSL_REDIRECT`, cookies seguras y HSTS; **si falta `DJANGO_SECRET_KEY` la app no arranca** (`ImproperlyConfigured`) en vez de usar la clave de desarrollo.
 - `SECURE_PROXY_SSL_HEADER` es indispensable detrás de nginx/Cloudflare: sin él, `SECURE_SSL_REDIRECT` genera un loop de redirecciones.
 - **En producción `media/` NO se sirve**: `config/urls.py` solo lo expone con `DEBUG=True`, así que el botón "Descargar archivo" da 404. Hay que servir `/media/` y `/static/` desde el servidor web (nginx). Alternativa: agregar WhiteNoise.
 - **El bloqueo del PDF ya no es solo de template**: `ApunteArchivoView` es el gating real (`LoginRequiredMixin` + `FileResponse`). Lo que sigue abierto es la ruta cruda: con `DEBUG=True`, `config/urls.py` sirve `/media/apuntes_pdf/...` a cualquiera que la conozca. Para que se sostenga en producción, serví `/media/` con `auth_request` o almacenamiento privado + URLs firmadas.
-- El service worker cachea navegaciones network-first, así que una página de detalle cacheadaoffline puede mostrarse sin el botón de descarga. Es un caso borde aceptado; si molesta, excluí `/apuntes/` de `CACHE_NAVEGACION` en `static/js/sw.js` y bumpeá `CACHE_VERSION`.
+- El service worker **no cachea HTML**: las navegaciones van a la red y solo caen a `offline.html` sin conexión. No hay `CACHE_NAVEGACION`; si agregás caché de páginas, excluí `/apuntes/` y las rutas privadas, y bumpeá `CACHE_VERSION`.
 - Con `DEBUG=True` Django muestra su 404 técnica y **ignora `templates/404.html`**. Para revisar el 404 real probalo con `DEBUG=False`.
 - `Apunte.archivo` acepta PDF y otros formatos (`.pdf, .txt, .csv, .pptx, .docx, .xlsx, .png, .jpg, .jpeg, .mp3, .mp4, .webm`) hasta 10 MB (50 MB para audio/video) (`core/validators.py`, `TAMANIO_MAXIMO_ARCHIVO` / `TAMANIO_MAXIMO_GRABACION`; `TAMANIO_MAXIMO_PDF` queda como alias). `apuntes_publicados`, `apuntes`, `calificaciones` son los `related_name` de los FKs. `related_name` solapado = `ImproperlyConfigured` al arrancar.
 - `ALLOWED_HOSTS` incluye `testserver` por default porque los tests lo necesitan como header.
@@ -274,6 +302,10 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - Ojo con `assertContains(response, "Iniciar sesión")`: el template usa el carácter real, no `&oacute;`. Con entidades HTML el assert falla aunque el texto se vea bien en el navegador.
 - **`PlantillasSanidadTests.test_no_hay_comentarios_django_multilinea`**: escanea todos los `.html` de `templates/` y falla si alguna línea abre `{#` sin cerrarla. Es la red de seguridad del lexer; no lo borres.
 - `test_el_html_renderizado_no_muestra_sintaxis_de_template` pide `home`, `login` y `registro` y verifica que el HTML no contenga `{#`, `#}` ni `{%`.
+- `ComentarioAutorTests` cubre el CRUD de comentarios: autor edita/borra, tercero y staff reciben 404, GET a
+  borrar da 405, editar sin cambios no setea `fecha_edicion`, no se puede autocalificar ni comentar un apunte
+  privado ajeno, y el borrado elimina los reportes en cascada.
+- `PwaTests.test_el_service_worker_se_sirve_desde_la_raiz` verifica `/sw.js` y `Service-Worker-Allowed: /`.
 
 ## Git
 
@@ -369,7 +401,7 @@ El gating es **solo de template**: ver la advertencia de `/media/` en "Trampas".
 - **`preview_pdf` es un `ImageField` sobre un PNG generado, no un upload.** Por eso en los tests hay que escribir un PDF válido a mano (`_escribir_pdf_valido`) para probar el camino feliz: el `PDF` constante de la suite es un texto cualquiera y `generar_preview` devuelve `False` a propósito.
 - **`BootstrapFormMixin` consulta `self.errors` dentro de su `__init__`.** Eso dispara `full_clean()` -> `clean()` de tu form **antes** de que termines el `__init__`. Si tu `clean()` usa un atributo propio, asignalo antes de llamar a `super().__init__()` o el atributo todavia no existe.
 - **El picker de `colecciones` de `ApunteForm` tiene que recortar el queryset dentro de `full_clean()`.** Angostar `self.fields["colecciones"].queryset` después de `super().__init__()` es tarde: cuando `BootstrapFormMixin` consulta `self.errors` ya corrió la validación con el queryset vacío declarado y cualquier pk elegida se rechaza ("not a valid value"). Por eso `ApunteForm.__init__` guarda `self._usuario` **antes** del `super()` y `full_clean()` llama a `_ajustar_colecciones()` antes de `super().full_clean()`.
-- **`CalificacionComentarioForm` recibe `apunte` y `usuario` por keyword** desde `ApunteComentarioCreateView.get_form_kwargs`. No accomplishes lo mismo poniendo el apunte en `instance`: `clean()` corre antes de que `form_valid` lo asigne y el chequeo de "ya calificaste" no encontraria nada.
+- **`CalificacionComentarioForm` recibe `apunte` y `usuario` por keyword** desde `ApunteComentarioCreateView.get_form_kwargs`. No accomplishes lo mismo poniendo el apunte en `instance`: `clean()` corre antes de que `form_valid` lo asigne y el chequeo de "ya calificaste" no encontraria nada. Al editar, `clean()` excluye `self.instance.pk` para que el propio comentario no se cuente como duplicado.
 - **El campo DELETE del formset se agrega tarde.** `BootstrapFormMixin` dispara `full_clean()` en el `__init__` de cada form, antes de que `BaseModelFormSet.add_fields` agregue `DELETE`. El form queda cacheado como válido sin ese campo y marcar "borrar" no hace nada. Por eso `ArchivoAdjuntoFormSet.full_clean()` resetea `form._errors` antes de llamar a `super().full_clean()`. No borres ese override.
 - **No agregues `Content-Disposition` a mano en las descargas.** `FileResponse(as_attachment=True)` ya genera el header RFC 5987 (`filename*=utf-8''...`) para nombres con acentos; duplicarlo rompe el nombre. El MIME de `.webm` en Windows puede salir mal, por eso `_contenido_para_tipo` tiene `TIPOS_MEDIA` explícito.
 - El toggle de ojo de las contrasenas vive en `static/js/app.js`: envuelve cada `input[type=password]` en un `.input-group` y agrega el boton. Usa `data-password-toggleSetup` para no duplicarlo.

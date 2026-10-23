@@ -299,10 +299,14 @@ class CalificacionComentarioForm(BootstrapFormMixin, forms.ModelForm):
         apunte = self.apunte or self.instance.apunte
         usuario = self.usuario or self.instance.usuario
         if apunte and usuario:
+            if apunte.usuario_id == usuario.pk:
+                raise ValidationError("No podes calificar tu propio apunte.")
             ya_califico = CalificacionComentario.objects.filter(
                 apunte=apunte, usuario=usuario
-            ).exists()
-            if ya_califico:
+            )
+            if self.instance.pk:
+                ya_califico = ya_califico.exclude(pk=self.instance.pk)
+            if ya_califico.exists():
                 raise ValidationError("Ya calificaste este apunte.")
         return self.cleaned_data
 
@@ -334,6 +338,21 @@ class PerfilForm(BootstrapFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         # La carrera es obligatoria tambien al editar el perfil.
         self.fields["carrera"].required = True
+        self.fields["email"].required = True
+        self.fields["foto_perfil"].help_text = (
+            "JPG, PNG o WebP de hasta 5 MB."
+        )
+
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip()
+        if not email:
+            raise ValidationError("El email es obligatorio.")
+        usuarios = UsuarioCustom.objects.filter(email__iexact=email)
+        if self.instance.pk:
+            usuarios = usuarios.exclude(pk=self.instance.pk)
+        if usuarios.exists():
+            raise ValidationError("Ya existe una cuenta registrada con este email.")
+        return email
 
 
 class ColeccionForm(BootstrapFormMixin, forms.ModelForm):

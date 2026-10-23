@@ -118,14 +118,19 @@ def generar_preview(apunte, ancho_maximo=ANCHO_MAXIMO):
         return False
 
     anterior = apunte.preview_pdf.name if apunte.preview_pdf else ""
-    if anterior:
-        borrar_preview_anterior(anterior)
-
     nombre_archivo = apunte.archivo.name
+
     if not puede_previsualizarse(nombre_archivo):
+        # El archivo nuevo no tiene miniatura: la preview vieja ya no representa
+        # el contenido. Se borra y se limpia el campo para que el template no
+        # siga mostrando la pagina del PDF anterior.
+        if anterior:
+            borrar_preview_anterior(anterior)
+        apunte.preview_pdf = None
         logger.warning("Preview omitida: %s no admite miniatura", nombre_archivo)
         return False
 
+    destino = None
     try:
         ruta = apunte.archivo.path
         nombre = f"{secrets.token_hex(8)}_{PREVIEW_NOMBRE}"
@@ -140,12 +145,21 @@ def generar_preview(apunte, ancho_maximo=ANCHO_MAXIMO):
         else:
             _guardar_archivo_imagen(ruta, destino, ancho_maximo=ancho_maximo)
     except Exception as error:  # noqa: BLE001 - ver docstring
+        # No se toca la preview anterior: si el PDF nuevo esta corrupto, la
+        # imagen que ya funcionaba sigue siendo mejor que ninguna.
+        if destino is not None:
+            try:
+                destino.unlink(missing_ok=True)
+            except OSError:
+                pass
         logger.warning(
             "No se pudo generar la preview de %s: %s", apunte.pk, error
         )
         return False
 
     apunte.preview_pdf.name = f"previews/{nombre}"
+    if anterior and anterior != apunte.preview_pdf.name:
+        borrar_preview_anterior(anterior)
     return True
 
 

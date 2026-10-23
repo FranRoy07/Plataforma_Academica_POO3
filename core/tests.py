@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.core import mail
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.template import Context, Template
@@ -31,7 +32,12 @@ from .models import (
     UsuarioCustom,
 )
 from .previews import generar_preview, icono_para_extension, preview_bytes
-from .validators import TAMANIO_MAXIMO_ARCHIVO, TAMANIO_MAXIMO_GRABACION
+from .validators import (
+    TAMANIO_MAXIMO_ARCHIVO,
+    TAMANIO_MAXIMO_FOTO,
+    TAMANIO_MAXIMO_GRABACION,
+    validar_tamanio_foto,
+)
 
 PDF = b"%PDF-1.4 contenido de prueba"
 
@@ -201,7 +207,14 @@ class PwaTests(SimpleTestCase):
             encoding="utf-8"
         )
 
-        self.assertIn('const CACHE_VERSION = "v8";', sw)
+        self.assertIn('const CACHE_VERSION = "v9";', sw)
+
+    def test_el_service_worker_se_sirve_desde_la_raiz(self):
+        response = self.client.get("/sw.js")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Service-Worker-Allowed"], "/")
+        self.assertEqual(response["Content-Type"], "application/javascript")
 
 
 class AccesibilidadTests(SimpleTestCase):
@@ -935,6 +948,7 @@ class ArchivoAdjuntoTests(DatosDePruebaMixin, TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn("parte2.pdf", response["Content-Disposition"])
+        response.close()
 
     def test_el_detalle_autenticado_lista_los_adjuntos(self):
         self.client.force_login(self.user)
@@ -1204,6 +1218,25 @@ class PerfilPropioTests(DatosDePruebaMixin, TestCase):
         self.assertContains(response, "Privado")
         self.assertEqual(response.context["total_privados"], 1)
 
+    def test_pagina_los_apuntes_propios(self):
+        for indice in range(12):
+            Apunte.objects.create(
+                titulo=f"Extra {indice}",
+                archivo=archivo_pdf(f"extra-{indice}.pdf"),
+                usuario=self.user,
+                materia=self.materia,
+            )
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("perfil"))
+
+        self.assertEqual(response.context["total_apuntes"], 13)
+        self.assertEqual(len(response.context["apuntes"]), 12)
+
+        response = self.client.get(reverse("perfil"), {"page": 2})
+
+        self.assertEqual(len(response.context["apuntes"]), 1)
+
     def test_colecciones_separan_publicas_y_privadas(self):
         Coleccion.objects.create(titulo="Publica X", usuario=self.user, es_publico=True)
         Coleccion.objects.create(titulo="Privada Y", usuario=self.user, es_publico=False)
@@ -1442,6 +1475,25 @@ class ReporteTests(DatosDePruebaMixin, TestCase):
         self.assertEqual(reporte.comentario, comentario)
         self.assertIsNone(reporte.apunte)
 
+    def test_pagina_los_reportes_propios(self):
+        for _ in range(13):
+            Reporte.objects.create(
+                elemento=Reporte.Elementos.APUNTE,
+                apunte=self.apunte,
+                reportante=self.user,
+                motivo=Reporte.Motivos.SPAM,
+            )
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("reportes"))
+
+        self.assertEqual(response.context["paginator"].count, 13)
+        self.assertEqual(len(response.context["reportes"]), 12)
+
+        response = self.client.get(reverse("reportes"), {"page": 2})
+
+        self.assertEqual(len(response.context["reportes"]), 1)
+
     def test_la_lista_muestra_solo_los_propios(self):
         Reporte.objects.create(
             elemento=Reporte.Elementos.APUNTE,
@@ -1455,7 +1507,194 @@ class ReporteTests(DatosDePruebaMixin, TestCase):
         self.assertEqual(len(response.context["reportes"]), 0)
 
 
+class ComentarioAutorTests(DatosDePruebaMixin, TestCase):
+    """El autor del comentario puede editarlo y borrarlo; nadie mas."""
+
+    def setUp(self):
+        super().setUp()
+        self.otro = UsuarioCustom.objects.create_user(
+            username="otro", password="Clave-segura-123"
+        )
+        self.comentario = CalificacionComentario.objects.create(
+            apunte=self.apunte,
+            usuario=self.otro,
+            puntuacion=3,
+            comentario="Comentario original",
+        )
+
+    def _url_editar(self):
+        return reverse(
+            "apunte_comentario_editar",
+            kwargs={"apunte_pk": self.apunte.pk, "pk": self.comentario.pk},
+        )
+
+    def _url_borrar(self):
+        return reverse(
+            "apunte_comentario_borrar",
+            kwargs={"apunte_pk": self.apunte.pk, "pk": self.comentario.pk},
+        )
+
+    def test_autor_edita_puntuacion_y_texto_y_se_marca_editado(self):
+        self.client.force_login(self.otro)
+
+        response = self.client.post(
+            self._url_editar(),
+            {"puntuacion": 5, "comentario": "Comentario actualizado"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.url, f"{self.apunte.get_absolute_url()}#comentarios"
+        )
+        self.comentario.refresh_from_db()
+        self.assertEqual(self.comentario.puntuacion, 5)
+        self.assertEqual(self.comentario.comentario, "Comentario actualizado")
+        self.assertIsNotNone(self.comentario.fecha_edicion)
+
+        detalle = self.client.get(self.apunte.get_absolute_url())
+        self.assertContains(detalle, "Editado")
+
+    def test_editar_sin_cambios_no_marca_la_fecha_de_edicion(self):
+        self.client.force_login(self.otro)
+
+        self.client.post(
+            self._url_editar(),
+            {"puntuacion": 3, "comentario": "Comentario original"},
+        )
+
+        self.comentario.refresh_from_db()
+        self.assertIsNone(self.comentario.fecha_edicion)
+
+    def test_tercero_no_puede_editar_ni_borrar(self):
+        self.client.force_login(self.user)
+
+        self.assertEqual(self.client.get(self._url_editar()).status_code, 404)
+        self.assertEqual(
+            self.client.post(
+                self._url_editar(),
+                {"puntuacion": 5, "comentario": "Hackeado"},
+            ).status_code,
+            404,
+        )
+        self.assertEqual(self.client.post(self._url_borrar()).status_code, 404)
+        self.comentario.refresh_from_db()
+        self.assertEqual(self.comentario.comentario, "Comentario original")
+
+    def test_staff_tampoco_edita_comentarios_ajenos(self):
+        staff = UsuarioCustom.objects.create_superuser(
+            username="staff", email="staff@example.com", password="Clave-segura-123"
+        )
+        self.client.force_login(staff)
+
+        self.assertEqual(self.client.get(self._url_editar()).status_code, 404)
+        self.assertEqual(self.client.post(self._url_borrar()).status_code, 404)
+
+    def test_anonimo_va_al_login(self):
+        response = self.client.get(self._url_editar())
+
+        self.assertRedirects(
+            response, f"{reverse('login')}?next={self._url_editar()}"
+        )
+
+    def test_borrar_por_get_no_esta_permitido(self):
+        self.client.force_login(self.otro)
+
+        self.assertEqual(self.client.get(self._url_borrar()).status_code, 405)
+
+    def test_autor_borra_el_comentario_y_sus_reportes(self):
+        reporte = Reporte.objects.create(
+            elemento=Reporte.Elementos.COMENTARIO,
+            comentario=self.comentario,
+            reportante=self.user,
+            motivo=Reporte.Motivos.OFENSIVO,
+        )
+        self.client.force_login(self.otro)
+
+        response = self.client.post(self._url_borrar())
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(
+            CalificacionComentario.objects.filter(pk=self.comentario.pk).exists()
+        )
+        self.assertFalse(Reporte.objects.filter(pk=reporte.pk).exists())
+
+    def test_no_puede_calificar_su_propio_apunte(self):
+        self.client.force_login(self.user)
+        url = reverse(
+            "apunte_comentario_nuevo", kwargs={"apunte_pk": self.apunte.pk}
+        )
+
+        response = self.client.post(
+            url, {"puntuacion": 5, "comentario": "Autocalificacion"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "No podes calificar tu propio apunte.")
+        self.assertFalse(
+            CalificacionComentario.objects.filter(
+                apunte=self.apunte, usuario=self.user
+            ).exists()
+        )
+
+    def test_no_puede_comentar_un_apunte_privado_ajeno(self):
+        privado = Apunte.objects.create(
+            titulo="Privado ajeno",
+            descripcion="Desc",
+            archivo=archivo_pdf("privado.pdf"),
+            usuario=self.user,
+            materia=self.materia,
+            es_publico=False,
+        )
+        url = reverse("apunte_comentario_nuevo", kwargs={"apunte_pk": privado.pk})
+        self.client.force_login(self.otro)
+
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(
+            self.client.post(
+                url, {"puntuacion": 4, "comentario": "No deberia poder"}
+            ).status_code,
+            404,
+        )
+        self.assertFalse(
+            CalificacionComentario.objects.filter(apunte=privado).exists()
+        )
+
+    def test_los_botones_solo_aparecen_para_el_autor_del_comentario(self):
+        self.client.force_login(self.otro)
+        detalle = self.client.get(self.apunte.get_absolute_url())
+        self.assertContains(detalle, self._url_editar())
+        self.assertContains(detalle, self._url_borrar())
+
+        self.client.force_login(self.user)
+        detalle = self.client.get(self.apunte.get_absolute_url())
+        self.assertNotContains(detalle, self._url_editar())
+        self.assertNotContains(detalle, self._url_borrar())
+
+
 class PerfilPublicoTests(DatosDePruebaMixin, TestCase):
+    def test_pagina_los_apuntes_publicados(self):
+        for indice in range(12):
+            Apunte.objects.create(
+                titulo=f"Publico {indice}",
+                archivo=archivo_pdf(f"publico-{indice}.pdf"),
+                usuario=self.user,
+                materia=self.materia,
+            )
+
+        response = self.client.get(
+            reverse("perfil_publico", kwargs={"username": self.user.username})
+        )
+
+        self.assertEqual(response.context["total_apuntes"], 13)
+        self.assertEqual(len(response.context["apuntes"]), 12)
+
+        response = self.client.get(
+            reverse("perfil_publico", kwargs={"username": self.user.username}),
+            {"page": 2},
+        )
+
+        self.assertEqual(len(response.context["apuntes"]), 1)
+
     def test_visible_por_anonimo_con_sus_apuntes(self):
         response = self.client.get(
             reverse("perfil_publico", kwargs={"username": self.user.username})
@@ -1770,6 +2009,27 @@ class AdminTests(TestCase):
         self.assertEqual(response.status_code, 302)
 
 
+class ValidadoresDeFotoTests(SimpleTestCase):
+    def test_rechaza_una_foto_de_mas_de_5_mb(self):
+        foto = SimpleUploadedFile(
+            "foto.png",
+            b"x" * (TAMANIO_MAXIMO_FOTO + 1),
+            content_type="image/png",
+        )
+
+        with self.assertRaises(ValidationError):
+            validar_tamanio_foto(foto)
+
+    def test_acepta_una_foto_dentro_del_limite(self):
+        foto = SimpleUploadedFile(
+            "foto.png",
+            b"x" * TAMANIO_MAXIMO_FOTO,
+            content_type="image/png",
+        )
+
+        validar_tamanio_foto(foto)
+
+
 class LimitesDeArchivosTests(DatosDePruebaMixin, TestCase):
     """Tope de 5 archivos totales y grabaciones de hasta 50 MB."""
 
@@ -1924,6 +2184,17 @@ class LimitesDeArchivosTests(DatosDePruebaMixin, TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "audio/mpeg")
+        response.close()
+
+    def test_descargar_un_archivo_borrado_da_404(self):
+        self.client.force_login(self.user)
+        self.apunte.archivo.delete(save=False)
+
+        response = self.client.get(
+            reverse("apunte_descargar", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertEqual(response.status_code, 404)
 
     def test_el_detalle_muestra_el_reproductor_de_audio(self):
         self.client.force_login(self.user)
@@ -1953,6 +2224,7 @@ class DescargasTests(DatosDePruebaMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("attachment", response["Content-Disposition"])
         self.assertIn("filename*=utf-8''", response["Content-Disposition"])
+        response.close()
 
     def test_el_adjunto_con_acentos_usa_rfc5987(self):
         adjunto = ArchivoApunte.objects.create(
@@ -1968,6 +2240,7 @@ class DescargasTests(DatosDePruebaMixin, TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("filename*=utf-8''", response["Content-Disposition"])
+        response.close()
 
     def test_el_archivo_principal_requiere_sesion(self):
         response = self.client.get(

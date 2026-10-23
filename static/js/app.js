@@ -253,9 +253,26 @@
   // Solo funciona en contexto seguro: https o localhost.
   if ("serviceWorker" in navigator && window.isSecureContext) {
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("/static/js/sw.js").catch(function () {
-        /* sin service worker la app sigue funcionando normal */
-      });
+      // Limpia el registro viejo de /static/js/sw.js (scope limitado). Si queda
+      // activo, puede servir app.js cacheado e impedir que se registre el nuevo.
+      navigator.serviceWorker
+        .getRegistrations()
+        .then(function (registros) {
+          registros.forEach(function (registro) {
+            if (registro.scope.endsWith("/static/js/")) {
+              registro.unregister();
+            }
+          });
+        })
+        .catch(function () {
+          /* best-effort */
+        })
+        .then(function () {
+          return navigator.serviceWorker.register("/sw.js");
+        })
+        .catch(function () {
+          /* sin service worker la app sigue funcionando normal */
+        });
     });
   }
 })();
@@ -348,9 +365,22 @@
       );
     }
 
+    function urlSegura(valor) {
+      if (!valor) return "";
+      try {
+        var destino = new URL(valor, window.location.origin);
+        if (destino.protocol !== "http:" && destino.protocol !== "https:") return "";
+        return destino.href;
+      } catch (error) {
+        return "";
+      }
+    }
+
     var enlaces = [];
-    if (r.doi_url) enlaces.push({ url: r.doi_url, etiqueta: "Abrir artículo/DOI" });
-    if (r.pdf_url) enlaces.push({ url: r.pdf_url, etiqueta: "Descargar PDF" });
+    var doi = urlSegura(r.doi_url);
+    var pdf = urlSegura(r.pdf_url);
+    if (doi) enlaces.push({ url: doi, etiqueta: "Abrir artículo/DOI" });
+    if (pdf) enlaces.push({ url: pdf, etiqueta: "Descargar PDF" });
     if (enlaces.length) {
       var cont = texto("div", "d-flex flex-wrap gap-2");
       for (var i = 0; i < enlaces.length; i++) {

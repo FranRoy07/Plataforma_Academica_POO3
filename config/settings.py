@@ -9,6 +9,8 @@ import os
 import sys
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -25,12 +27,16 @@ def _lista(nombre, defecto=""):
     return [item.strip() for item in os.environ.get(nombre, defecto).split(",") if item.strip()]
 
 
-SECRET_KEY = os.environ.get(
-    "DJANGO_SECRET_KEY",
-    "django-insecure-clave-de-desarrollo-cambiar-en-produccion",
-)
-
 DEBUG = _flag("DJANGO_DEBUG", defecto=True)
+
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    if DEBUG:
+        SECRET_KEY = "django-insecure-clave-de-desarrollo-cambiar-en-produccion"
+    else:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY es obligatoria cuando DJANGO_DEBUG=0."
+        )
 
 ALLOWED_HOSTS = _lista("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1],testserver")
 
@@ -146,9 +152,14 @@ X_FRAME_OPTIONS = "DENY"
 # Detras de un proxy inverso (nginx, Cloudflare) Django ve HTTP en todas las
 # peticiones: sin esto, SECURE_SSL_REDIRECT genera un loop de redirecciones.
 # Ajustar DJANGO_SECURE_PROXY_HEADER si el proxy usa otro nombre de cabecera.
-DJANGO_SECURE_PROXY_HEADER = os.environ.get("DJANGO_SECURE_PROXY_HEADER", "HTTP_X_FORWARDED_PROTO")
+DJANGO_SECURE_PROXY_HEADER = os.environ.get(
+    "DJANGO_SECURE_PROXY_HEADER", "HTTP_X_FORWARDED_PROTO"
+).strip()
 if DJANGO_SECURE_PROXY_HEADER:
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    nombre_cabecera = DJANGO_SECURE_PROXY_HEADER
+    if not nombre_cabecera.startswith("HTTP_"):
+        nombre_cabecera = "HTTP_" + nombre_cabecera.upper().replace("-", "_")
+    SECURE_PROXY_SSL_HEADER = (nombre_cabecera, "https")
 
 LOGGING = {
     "version": 1,

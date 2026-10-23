@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}Calificar apunte | Apuntes U{% endblock %}
+{% block title %}{% if editando %}Editar comentario{% else %}Calificar apunte{% endif %} | Apuntes U{% endblock %}
 
 {% block content %}
   <section class="row justify-content-center">
     <div class="col-12 col-lg-7">
       <div class="card">
         <div class="card-body p-4 p-lg-5">
-          <h1 class="au-hero-title mb-2">Calificar este apunte</h1>
+          <h1 class="au-hero-title mb-2">{% if editando %}Editar comentario{% else %}Calificar este apunte{% endif %}</h1>
           <p class="text-secondary mb-4">
             {% if apunte %}{{ apunte.titulo }}{% endif %}
           </p>
@@ -28,7 +28,7 @@
                       <div class="form-check">
                         <input class="form-check-input" type="radio" name="{{ field.html_name }}"
                                id="{{ radio.id_for_label }}" value="{{ radio.data.value }}"
-                               {% if field.value == radio.data.value %}checked{% endif %}>
+                               {% if radio.data.selected %}checked{% endif %}>
                         <label class="form-check-label" for="{{ radio.id_for_label }}">
                           {{ radio.data.value }} <i class="bi bi-star-fill" aria-hidden="true"></i>
                         </label>
@@ -46,7 +46,8 @@
 
             <div class="d-flex flex-wrap gap-2 mt-4">
               <button class="btn btn-primary" type="submit">
-                <i class="bi bi-star-fill" aria-hidden="true"></i> Enviar calificacion
+                <i class="bi {% if editando %}bi-check-lg{% else %}bi-star-fill{% endif %}" aria-hidden="true"></i>
+                {% if editando %}Guardar cambios{% else %}Enviar calificacion{% endif %}
               </button>
               <a class="btn btn-outline-secondary" href="{% url 'apunte_detail' apunte.pk %}">Cancelar</a>
             </div>

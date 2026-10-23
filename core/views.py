@@ -1,11 +1,13 @@
 import mimetypes
 from pathlib import Path
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.storage import default_storage
+from django.core.paginator import Paginator
 from django.db.models import Avg, Count, F, OuterRef, Q
 from django.forms import modelformset_factory
 from django.forms.models import BaseModelFormSet
@@ -18,6 +20,7 @@ from django.http import (
 )
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import (
     CreateView,
@@ -134,7 +137,8 @@ class FiltrosApuntesMixin:
     def get_queryset(self):
         params = self.request.GET
         queryset = _apuntes_visibles(
-            Apunte.objects.select_related("materia", "usuario", "carrera"),
+            Apunte.objects.select_related("materia", "usuario", "carrera")
+            .prefetch_related("materia__carreras_en__carrera"),
             self.request.user,
         )
 
@@ -282,6 +286,29 @@ class BuscarAcademicoView(View):
         if not termino:
             return JsonResponse({"resultados": []})
         return JsonResponse({"resultados": buscar_academico(termino)})
+
+
+class ServiceWorkerView(View):
+    """Sirve el service worker desde la raiz para que controle todo el sitio.
+
+    Un SW registrado en /static/js/sw.js solo controla /static/js/; las
+    navegaciones de la app quedaban fuera de su scope. Servirlo en /sw.js y
+    mandar Service-Worker-Allowed: / resuelve el problema sin depender del
+    servidor web ni de copiar el archivo a la raiz.
+    """
+
+    http_method_names = ["get"]
+
+    def get(self, request, *args, **kwargs):
+        ruta = Path(settings.BASE_DIR) / "static" / "js" / "sw.js"
+        if not ruta.is_file():
+            raise Http404("El service worker no esta disponible.")
+        respuesta = HttpResponse(
+            ruta.read_bytes(), content_type="application/javascript"
+        )
+        respuesta["Service-Worker-Allowed"] = "/"
+        respuesta["Cache-Control"] = "no-cache"
+        return respuesta
 
 
 class EsAutorMixin(UserPassesTestMixin):
@@ -525,7 +552,7 @@ class ApunteDetailView(DetailView):
         # Un apunte privado de un tercero se comporta como inexistente (404).
         return _apuntes_visibles(
             Apunte.objects.select_related("materia", "carrera", "usuario").prefetch_related(
-                "archivos_adicionales"
+                "archivos_adicionales", "materia__carreras_en__carrera"
             ),
             self.request.user,
         )
@@ -556,6 +583,9 @@ class ApunteDetailView(DetailView):
         for calificacion in calificaciones:
             calificacion.estrellas = _estrellas(calificacion.puntuacion)
         context["es_autor"] = apunte.usuario_id == self.request.user.id
+        context["puede_editar_apunte"] = context["es_autor"] or (
+            self.request.user.is_authenticated and self.request.user.is_staff
+        )
         context["ya_califico"] = self.request.user.is_authenticated and any(
             c.usuario_id == self.request.user.id for c in calificaciones
         )
@@ -580,9 +610,14 @@ class PerfilView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         apuntes = self.request.user.apuntes_publicados.select_related(
             "materia", "carrera"
-        ).order_by("-fecha_creacion")
-        context["apuntes"] = apuntes
+        ).prefetch_related("materia__carreras_en__carrera").order_by(
+            "-fecha_creacion"
+        )
+        context["total_apuntes"] = apuntes.count()
         context["total_privados"] = apuntes.filter(es_publico=False).count()
+        context["apuntes"] = Paginator(apuntes, PUNTOS_POR_PAGINA).get_page(
+            self.request.GET.get("page")
+        )
         return context
 
 
@@ -618,10 +653,14 @@ def _servir_archivo(campo_archivo, inline=False):
     el bloqueo por sesion no depende de como el servidor web expone MEDIA_ROOT.
     """
     nombre = Path(campo_archivo.name).name
+    try:
+        archivo = campo_archivo.open("rb")
+    except (FileNotFoundError, OSError):
+        raise Http404("El archivo ya no esta disponible.")
     # FileResponse arma el Content-Disposition con RFC 5987 cuando el nombre
     # tiene acentos. Pasarlo a mano en headers lo duplicaba y rompia esos casos.
     return FileResponse(
-        campo_archivo.open("rb"),
+        archivo,
         as_attachment=not inline,
         filename=nombre,
         content_type=_contenido_para_tipo(nombre),
@@ -721,8 +760,10 @@ class ApunteUpdateView(LoginRequiredMixin, EsAutorMixin, ConArchivosFormSetMixin
         self._guardar_archivos(self.object)
         if archivo_nuevo:
             # La preview es de una pagina concreta: si cambia el PDF hay que
-            # volver a renderizar, si no el anonimo veria la anterior.
-            if generar_preview(self.object):
+            # volver a renderizar. Si el formato nuevo no admite miniatura,
+            # generar_preview() limpia preview_pdf y hay que persistir eso.
+            generada = generar_preview(self.object)
+            if generada or not self.object.preview_pdf:
                 self.object.save(update_fields=["preview_pdf"])
         messages.success(self.request, "Tu apunte se actualizó correctamente.")
         return response
@@ -752,7 +793,10 @@ class ApunteComentarioCreateView(LoginRequiredMixin, CreateView):
     template_name = "apunte_comentario_form.html"
 
     def get_apunte(self):
-        return get_object_or_404(Apunte, pk=self.kwargs["apunte_pk"])
+        return get_object_or_404(
+            _apuntes_visibles(Apunte.objects.all(), self.request.user),
+            pk=self.kwargs["apunte_pk"],
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -775,6 +819,74 @@ class ApunteComentarioCreateView(LoginRequiredMixin, CreateView):
     def get_success_url(self):
         # El redirect real lo hace form_valid, con el ancla a la seccion.
         return reverse("apunte_detail", kwargs={"pk": self.kwargs["apunte_pk"]})
+
+
+class ApunteComentarioUpdateView(LoginRequiredMixin, UpdateView):
+    """Edita el comentario y la puntuacion del propio usuario.
+
+    El filtro por usuario hace que un tercero reciba 404: no se revela si el
+    comentario existe. Staff tampoco tiene permiso especial sobre comentarios
+    ajenos; la moderacion se hace desde el admin.
+    """
+
+    model = CalificacionComentario
+    form_class = CalificacionComentarioForm
+    template_name = "apunte_comentario_form.html"
+
+    def get_queryset(self):
+        return CalificacionComentario.objects.filter(
+            usuario=self.request.user,
+            apunte_id=self.kwargs["apunte_pk"],
+        ).select_related("apunte")
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["apunte"] = self.object.apunte
+        kwargs["usuario"] = self.request.user
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["apunte"] = self.object.apunte
+        context["editando"] = True
+        return context
+
+    def form_valid(self, form):
+        if form.has_changed():
+            form.instance.fecha_edicion = timezone.now()
+        response = super().form_valid(form)
+        messages.success(self.request, "Tu comentario se actualizo correctamente.")
+        return response
+
+    def get_success_url(self):
+        return (
+            reverse("apunte_detail", kwargs={"pk": self.object.apunte_id})
+            + "#comentarios"
+        )
+
+
+class ApunteComentarioDeleteView(LoginRequiredMixin, DeleteView):
+    """Borra definitivamente un comentario propio, solo por POST."""
+
+    model = CalificacionComentario
+    http_method_names = ["post"]
+
+    def get_queryset(self):
+        return CalificacionComentario.objects.filter(
+            usuario=self.request.user,
+            apunte_id=self.kwargs["apunte_pk"],
+        ).select_related("apunte")
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, "Tu comentario se elimino correctamente.")
+        return response
+
+    def get_success_url(self):
+        return (
+            reverse("apunte_detail", kwargs={"pk": self.object.apunte_id})
+            + "#comentarios"
+        )
 
 
 class PerfilEditView(LoginRequiredMixin, UpdateView):
@@ -825,12 +937,15 @@ class PerfilPublicoView(DetailView):
         context = super().get_context_data(**kwargs)
         usuario = self.object
         apuntes = _apuntes_visibles(
-            Apunte.objects.filter(usuario=usuario).select_related(
-                "materia", "carrera"
-            ),
+            Apunte.objects.filter(usuario=usuario)
+            .select_related("materia", "carrera")
+            .prefetch_related("materia__carreras_en__carrera"),
             self.request.user,
         ).order_by("-fecha_creacion")
-        context["apuntes"] = apuntes
+        context["total_apuntes"] = apuntes.count()
+        context["apuntes"] = Paginator(apuntes, PUNTOS_POR_PAGINA).get_page(
+            self.request.GET.get("page")
+        )
         context["es_uno_mismo"] = (
             self.request.user.is_authenticated
             and self.request.user.pk == usuario.pk
@@ -892,7 +1007,9 @@ class ColeccionDetailView(DetailView):
             self.request.user.is_authenticated
             and coleccion.usuario_id == self.request.user.pk
         )
-        apuntes = coleccion.apuntes.select_related("materia", "usuario", "carrera")
+        apuntes = coleccion.apuntes.select_related(
+            "materia", "usuario", "carrera"
+        ).prefetch_related("materia__carreras_en__carrera")
         if not es_duenio:
             apuntes = _apuntes_visibles(apuntes, self.request.user)
         context["apuntes"] = apuntes.order_by("-fecha_creacion")
@@ -959,9 +1076,16 @@ class ColeccionAlternarApunteView(LoginRequiredMixin, View):
         else:
             coleccion.apuntes.add(apunte)
             messages.success(request, "Se agregó el apunte a la colección.")
-        destino = request.POST.get("next") or reverse(
+        predeterminado = reverse(
             "coleccion_detail", kwargs={"pk": coleccion.pk}
         )
+        destino = request.POST.get("next") or predeterminado
+        if not url_has_allowed_host_and_scheme(
+            destino,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            destino = predeterminado
         return redirect(destino)
 
 
@@ -975,6 +1099,8 @@ class ReporteCreateView(LoginRequiredMixin, CreateView):
     def _obtener_objeto(self):
         tipo = self.kwargs["tipo"]
         pk = self.kwargs["pk"]
+        if tipo not in Reporte.Elementos.values:
+            raise Http404("El tipo de reporte no es valido.")
         apuntes_visibles = _apuntes_visibles(Apunte.objects.all(), self.request.user)
         if tipo == Reporte.Elementos.COMENTARIO:
             comentario = get_object_or_404(
@@ -983,6 +1109,8 @@ class ReporteCreateView(LoginRequiredMixin, CreateView):
             )
             return tipo, comentario, comentario.apunte
         apunte = get_object_or_404(apuntes_visibles, pk=pk)
+        if tipo == Reporte.Elementos.VIDEO and not es_url_youtube(apunte.url_youtube):
+            raise Http404("Este apunte no tiene un video para reportar.")
         return tipo, apunte, apunte
 
     def _reporte_existente(self, tipo, objeto):
@@ -1030,6 +1158,7 @@ class ReporteListView(LoginRequiredMixin, ListView):
     model = Reporte
     template_name = "reportes.html"
     context_object_name = "reportes"
+    paginate_by = PUNTOS_POR_PAGINA
 
     def get_queryset(self):
         return Reporte.objects.filter(reportante=self.request.user).select_related(

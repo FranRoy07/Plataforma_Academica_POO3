@@ -14,6 +14,7 @@ from django.utils.translation import gettext_lazy as _
 
 TAMANIO_MAXIMO_ARCHIVO = 10 * 1024 * 1024  # 10 MB
 TAMANIO_MAXIMO_GRABACION = 50 * 1024 * 1024  # 50 MB para audio/video
+TAMANIO_MAXIMO_FOTO = 5 * 1024 * 1024  # 5 MB para la foto de perfil
 
 EXTENSIONES_AUDIO = {"mp3"}
 EXTENSIONES_VIDEO = {"mp4", "webm"}
@@ -110,6 +111,19 @@ def validar_tamanio_archivo(archivo):
             _("El archivo supera el limite de %(limite)d MB."),
             code="archivo_muy_grande",
             params={"limite": limite_mb},
+        )
+
+
+def validar_tamanio_foto(archivo):
+    """Limita la foto de perfil a 5 MB.
+
+    El campo es un ImageField, pero Pillow no impone un tope de peso: una foto
+    de camara sin comprimir puede llenar el disco sin que nadie lo note.
+    """
+    if archivo.size > TAMANIO_MAXIMO_FOTO:
+        raise ValidationError(
+            _("La foto de perfil supera el limite de 5 MB."),
+            code="foto_muy_grande",
         )
 
 

@@ -8,6 +8,7 @@ from django.urls import reverse
 from .validators import (
     EXTENSIONES_PERMITIDAS,
     validar_tamanio_archivo,
+    validar_tamanio_foto,
     validar_url_youtube,
 )
 
@@ -27,7 +28,13 @@ class UsuarioCustom(AbstractUser):
     )
     biografia = models.TextField(blank=True)
     foto_perfil = models.ImageField(
-        upload_to="perfiles/", null=True, blank=True
+        upload_to="perfiles/",
+        null=True,
+        blank=True,
+        validators=[
+            FileExtensionValidator(allowed_extensions=["jpg", "jpeg", "png", "webp"]),
+            validar_tamanio_foto,
+        ],
     )
 
     def __str__(self):
@@ -188,6 +195,12 @@ class Apunte(models.Model):
         )
         return anio or self.materia.anio_referencia
 
+    @property
+    def anio_mostrado_etiqueta(self):
+        """Texto del año para las tarjetas, sin imprimir ``None.º``."""
+        anio = self.anio_mostrado
+        return f"{anio}.\u00ba" if anio else "Sin a\u00f1o"
+
     def es_visible_para(self, user):
         """True si el usuario puede ver este apunte (publico o es el autor/staff)."""
         if self.es_publico:
@@ -211,6 +224,11 @@ class CalificacionComentario(models.Model):
     puntuacion = models.IntegerField(choices=PUNTUACION_CHOICES)
     comentario = models.TextField(blank=True)
     fecha = models.DateTimeField(auto_now_add=True)
+    fecha_edicion = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Fecha de edici\u00f3n",
+    )
 
     class Meta:
         ordering = ["-fecha"]
@@ -339,7 +357,22 @@ class Reporte(models.Model):
                 condition=models.Q(apunte__isnull=False, comentario__isnull=True)
                 | models.Q(apunte__isnull=True, comentario__isnull=False),
                 name="reporte_apunta_a_un_solo_objeto",
-            )
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        elemento="comentario",
+                        apunte__isnull=True,
+                        comentario__isnull=False,
+                    )
+                    | models.Q(
+                        elemento__in=["apunte", "video"],
+                        apunte__isnull=False,
+                        comentario__isnull=True,
+                    )
+                ),
+                name="reporte_elemento_coherente",
+            ),
         ]
 
     def __str__(self):
