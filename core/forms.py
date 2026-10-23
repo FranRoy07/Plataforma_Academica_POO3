@@ -173,7 +173,7 @@ class ApunteForm(BootstrapFormMixin, forms.ModelForm):
         )
         self.fields["archivo"].help_text = (
             "PDF, TXT, CSV, Office o imagenes hasta 10 MB. "
-            "Grabaciones MP3/MP4/WebM hasta 50 MB."
+            "Grabaciones MP3/MP4/WebM hasta 45 MB."
         )
         # El picker de colecciones solo ofrece las del propio usuario. En el GET
         # el queryset no se toca en full_clean, asi que se ajusta aca.
@@ -240,7 +240,7 @@ class ArchivoApunteForm(BootstrapFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["archivo"].help_text = (
             "PDF, TXT, CSV, Office o imagenes hasta 10 MB. "
-            "Grabaciones MP3/MP4/WebM hasta 50 MB."
+            "Grabaciones MP3/MP4/WebM hasta 45 MB."
         )
 
 

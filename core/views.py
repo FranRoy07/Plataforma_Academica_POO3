@@ -1,3 +1,4 @@
+import logging
 import mimetypes
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.storage import default_storage
 from django.core.paginator import Paginator
+from django.db import DatabaseError, connection
 from django.db.models import Avg, Count, F, OuterRef, Q
 from django.forms import modelformset_factory
 from django.forms.models import BaseModelFormSet
@@ -55,6 +57,8 @@ from .models import (
     UsuarioCustom,
 )
 from .previews import generar_preview, preview_bytes
+
+logger = logging.getLogger(__name__)
 from .validators import es_url_youtube
 
 PUNTOS_POR_PAGINA = 12
@@ -286,6 +290,28 @@ class BuscarAcademicoView(View):
         if not termino:
             return JsonResponse({"resultados": []})
         return JsonResponse({"resultados": buscar_academico(termino)})
+
+
+class HealthzView(View):
+    """Comprueba que la app y la base de datos respondan.
+
+    Lo usa Render para el health check y cron-job.org para mantener el servicio
+    despierto. No toca datos ni requiere sesion.
+    """
+
+    http_method_names = ["get"]
+
+    def get(self, request, *args, **kwargs):
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+        except DatabaseError:
+            return HttpResponse(
+                "error", status=503, content_type="text/plain; charset=utf-8"
+            )
+        return HttpResponse(
+            "ok", status=200, content_type="text/plain; charset=utf-8"
+        )
 
 
 class ServiceWorkerView(View):
@@ -655,7 +681,8 @@ def _servir_archivo(campo_archivo, inline=False):
     nombre = Path(campo_archivo.name).name
     try:
         archivo = campo_archivo.open("rb")
-    except (FileNotFoundError, OSError):
+    except Exception as error:  # noqa: BLE001 - storage local o remoto
+        logger.warning("No se pudo abrir %s: %s", nombre, error)
         raise Http404("El archivo ya no esta disponible.")
     # FileResponse arma el Content-Disposition con RFC 5987 cuando el nombre
     # tiene acentos. Pasarlo a mano en headers lo duplicaba y rompia esos casos.
@@ -954,6 +981,33 @@ class PerfilPublicoView(DetailView):
             usuario=usuario, es_publico=True
         )
         return context
+
+
+class FotoPerfilView(View):
+    """Sirve la foto de perfil sin exponer la URL del almacenamiento.
+
+    Con Supabase el bucket es privado y las URLs firmadas caducan; esta vista
+    mantiene el mismo contrato que el avatar de DiceBear y funciona igual con
+    el almacenamiento local y con S3.
+    """
+
+    http_method_names = ["get"]
+
+    def get(self, request, username, *args, **kwargs):
+        usuario = get_object_or_404(UsuarioCustom, username=username)
+        if not usuario.foto_perfil:
+            raise Http404("Este usuario no tiene foto de perfil.")
+        try:
+            archivo = usuario.foto_perfil.open("rb")
+        except Exception as error:  # noqa: BLE001 - storage local o remoto
+            logger.warning(
+                "No se pudo abrir la foto de %s: %s", username, error
+            )
+            raise Http404("La foto de perfil ya no esta disponible.")
+        tipo, _ = mimetypes.guess_type(usuario.foto_perfil.name)
+        return FileResponse(
+            archivo, content_type=tipo or "application/octet-stream"
+        )
 
 
 class ColeccionListView(LoginRequiredMixin, ListView):

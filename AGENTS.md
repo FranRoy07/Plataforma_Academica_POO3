@@ -13,7 +13,7 @@ Windows-first: el venv vive en `.venv` y los `.bat` son la vía de arranque del 
 ```
 
 - Preferí el intérprete del venv explícitamente (`.venv\Scripts\python.exe`) en vez de asumir un `python` global.
-- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 168 tests, ~250 s.
+- Tests: runner nativo de Django, todo en `core/tests.py` (`TestCase`). Suite completa = 172 tests, ~270 s.
   Un solo test: `.\.venv\Scripts\python.exe manage.py test core.tests.PlataformaViewsTests.test_home_lists_notes_and_searches_by_subject`
 - Antes de dar por terminado: `manage.py check` + `manage.py test`.
 - Con `DJANGO_DEBUG=0` y una `DJANGO_SECRET_KEY` real, `manage.py check --deploy` sale limpio.
@@ -217,7 +217,7 @@ advertencia de `/media/` en "Trampas".
   imágenes se previsualizan con Pillow; el resto muestra un ícono (`icono_archivo`). Las grabaciones
   (`es_audio` / `es_video` en `core/templatetags/apuntes_extras.py`) se embeben con `<audio>`/`<video>`
   en el detalle; el resto de tipos no embebibles va como descarga.
-- Límites de peso: **10 MB** para documentos e imágenes y **50 MB** para audio/video
+- Límites de peso: **10 MB** para documentos e imágenes y **45 MB** para audio/video
   (`TAMANIO_MAXIMO_GRABACION` en `core/validators.py`). `validar_tamanio_archivo` elige el límite según
   la extensión.
 
@@ -248,6 +248,20 @@ advertencia de `/media/` en "Trampas".
 
 - `Apunte.materia` es obligatorio y solo se creaba desde el admin: sin materias **no se puede publicar nada**. `cargar_datos_iniciales` lo resuelve con `update_or_create`, es **idempotente** (reejecutable sin duplicar). La lista `PLAN` (`core/management/commands/cargar_datos_iniciales.py`) declara las materias por carrera, con su año en cada una; `CARRERAS` declara las 3 carreras. Correlo tras `migrate`.
 - `db.sqlite3` está gitignored: un clone nuevo arranca sin datos. Corré `migrate` + `cargar_datos_iniciales` + `createsuperuser`.
+
+## Despliegue (Render + Supabase)
+
+- `render.yaml` define el web service free: build con `collectstatic`, arranque con gunicorn y health check en `/healthz/`.
+- `DATABASE_URL` apunta a PostgreSQL de Supabase; sin esa variable la app sigue usando SQLite. Render agrega
+  `RENDER_EXTERNAL_HOSTNAME` a `ALLOWED_HOSTS` y `CSRF_TRUSTED_ORIGINS` automáticamente.
+- Media en Supabase Storage con bucket privado (`SUPABASE_STORAGE_BUCKET` + `SUPABASE_S3_*`); el admin recibe
+  URLs firmadas y la app sirve los archivos por sus vistas. La foto de perfil usa `FotoPerfilView`
+  (`/perfiles/<username>/foto/`), no `.url` directa.
+- `STORAGES` usa WhiteNoise `CompressedStaticFilesStorage` para estáticos y S3 para media. Las migraciones se
+  corren desde local contra Supabase; no hay `preDeployCommand`.
+- `BREVO_API_KEY` activa Anymail; `DJANGO_DEFAULT_FROM_EMAIL` debe ser un remitente verificado en Brevo.
+- Keepalive: cron-job.org pega a `/healthz/` de 08:00 a 01:00. El endpoint hace `SELECT 1`, responde 503 si la
+  base falla y queda exento de `SECURE_SSL_REDIRECT`.
 
 ## PWA (instalable en el celular)
 
@@ -287,7 +301,7 @@ advertencia de `/media/` en "Trampas".
 - **El bloqueo del PDF ya no es solo de template**: `ApunteArchivoView` es el gating real (`LoginRequiredMixin` + `FileResponse`). Lo que sigue abierto es la ruta cruda: con `DEBUG=True`, `config/urls.py` sirve `/media/apuntes_pdf/...` a cualquiera que la conozca. Para que se sostenga en producción, serví `/media/` con `auth_request` o almacenamiento privado + URLs firmadas.
 - El service worker **no cachea HTML**: las navegaciones van a la red y solo caen a `offline.html` sin conexión. No hay `CACHE_NAVEGACION`; si agregás caché de páginas, excluí `/apuntes/` y las rutas privadas, y bumpeá `CACHE_VERSION`.
 - Con `DEBUG=True` Django muestra su 404 técnica y **ignora `templates/404.html`**. Para revisar el 404 real probalo con `DEBUG=False`.
-- `Apunte.archivo` acepta PDF y otros formatos (`.pdf, .txt, .csv, .pptx, .docx, .xlsx, .png, .jpg, .jpeg, .mp3, .mp4, .webm`) hasta 10 MB (50 MB para audio/video) (`core/validators.py`, `TAMANIO_MAXIMO_ARCHIVO` / `TAMANIO_MAXIMO_GRABACION`; `TAMANIO_MAXIMO_PDF` queda como alias). `apuntes_publicados`, `apuntes`, `calificaciones` son los `related_name` de los FKs. `related_name` solapado = `ImproperlyConfigured` al arrancar.
+- `Apunte.archivo` acepta PDF y otros formatos (`.pdf, .txt, .csv, .pptx, .docx, .xlsx, .png, .jpg, .jpeg, .mp3, .mp4, .webm`) hasta 10 MB (45 MB para audio/video) (`core/validators.py`, `TAMANIO_MAXIMO_ARCHIVO` / `TAMANIO_MAXIMO_GRABACION`; `TAMANIO_MAXIMO_PDF` queda como alias). `apuntes_publicados`, `apuntes`, `calificaciones` son los `related_name` de los FKs. `related_name` solapado = `ImproperlyConfigured` al arrancar.
 - `ALLOWED_HOSTS` incluye `testserver` por default porque los tests lo necesitan como header.
 - **El proyecto vive dentro de OneDrive y SQLite sincronizado por OneDrive se puede corromper.** Si `check` falla con "database is locked" o `integrity_check` no da `ok`, mové el repo fuera de OneDrive o el `db.sqlite3` a otra carpeta.
 - El runner de tests corre con `DEBUG=False`, así que **no** sirve `media/`: un test que GETee `apunte.archivo.url` necesita `override_settings(DEBUG=True)` y debe leer `streaming_content`, no `content`.

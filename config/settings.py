@@ -9,6 +9,7 @@ import os
 import sys
 from pathlib import Path
 
+import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -28,6 +29,7 @@ def _lista(nombre, defecto=""):
 
 
 DEBUG = _flag("DJANGO_DEBUG", defecto=True)
+CORRIENDO_TESTS = "test" in sys.argv
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
 if not SECRET_KEY:
@@ -38,9 +40,17 @@ if not SECRET_KEY:
             "DJANGO_SECRET_KEY es obligatoria cuando DJANGO_DEBUG=0."
         )
 
+RENDER_EXTERNAL_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+
 ALLOWED_HOSTS = _lista("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1],testserver")
+if RENDER_EXTERNAL_HOSTNAME and RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
 CSRF_TRUSTED_ORIGINS = _lista("DJANGO_CSRF_TRUSTED_ORIGINS")
+if RENDER_EXTERNAL_HOSTNAME:
+    origen_render = f"https://{RENDER_EXTERNAL_HOSTNAME}"
+    if origen_render not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(origen_render)
 
 # API key de CORE (https://core.ac.uk/services/api). Sin key, la busqueda
 # academica usa OpenAlex con texto completo como segunda fuente.
@@ -58,6 +68,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -86,12 +97,24 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+
+if DATABASE_URL and not CORRIENDO_TESTS:
+    DATABASES = {
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=600,
+            conn_health_checks=True,
+            ssl_require=not DEBUG,
+        )
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {
@@ -117,8 +140,58 @@ STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+# En desarrollo y tests no hay collectstatic: WhiteNoise resuelve los estaticos
+# por finders. En produccion usa exclusivamente STATIC_ROOT.
+WHITENOISE_AUTOREFRESH = DEBUG or CORRIENDO_TESTS
+WHITENOISE_USE_FINDERS = DEBUG or CORRIENDO_TESTS
+
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+    },
+}
+
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Supabase Storage expone una API compatible con S3. El bucket es privado: la
+# app sirve los archivos por sus vistas y el admin recibe URLs firmadas.
+SUPABASE_STORAGE_BUCKET = os.environ.get("SUPABASE_STORAGE_BUCKET", "").strip()
+
+if SUPABASE_STORAGE_BUCKET and not CORRIENDO_TESTS:
+    faltantes = [
+        nombre
+        for nombre, valor in {
+            "SUPABASE_S3_ACCESS_KEY_ID": os.environ.get(
+                "SUPABASE_S3_ACCESS_KEY_ID", ""
+            ),
+            "SUPABASE_S3_SECRET_ACCESS_KEY": os.environ.get(
+                "SUPABASE_S3_SECRET_ACCESS_KEY", ""
+            ),
+            "SUPABASE_S3_ENDPOINT_URL": os.environ.get(
+                "SUPABASE_S3_ENDPOINT_URL", ""
+            ),
+        }.items()
+        if not valor.strip()
+    ]
+    if faltantes:
+        raise ImproperlyConfigured(
+            "Faltan variables de Supabase Storage: " + ", ".join(faltantes)
+        )
+
+    STORAGES["default"] = {"BACKEND": "storages.backends.s3.S3Storage"}
+    AWS_STORAGE_BUCKET_NAME = SUPABASE_STORAGE_BUCKET
+    AWS_ACCESS_KEY_ID = os.environ.get("SUPABASE_S3_ACCESS_KEY_ID", "")
+    AWS_SECRET_ACCESS_KEY = os.environ.get("SUPABASE_S3_SECRET_ACCESS_KEY", "")
+    AWS_S3_ENDPOINT_URL = os.environ.get("SUPABASE_S3_ENDPOINT_URL", "")
+    AWS_S3_REGION_NAME = os.environ.get("SUPABASE_S3_REGION", "us-east-1")
+    AWS_S3_ADDRESSING_STYLE = "path"
+    AWS_S3_SIGNATURE_VERSION = "s3v4"
+    AWS_DEFAULT_ACL = None
+    AWS_S3_FILE_OVERWRITE = False
+    AWS_QUERYSTRING_AUTH = True
+    AWS_QUERYSTRING_EXPIRE = 3600
 
 AUTH_USER_MODEL = "core.UsuarioCustom"
 LOGIN_URL = "login"
@@ -137,9 +210,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # no tiene nada que ver con el codigo. Se apaga SOLO el redirect: el resto del
 # endurecimiento sigue igual, y `check --deploy` no lo ve afectado porque nunca
 # corre bajo la suite.
-CORRIENDO_TESTS = "test" in sys.argv
-
 SECURE_SSL_REDIRECT = not DEBUG and not CORRIENDO_TESTS
+SECURE_REDIRECT_EXEMPT = [r"^healthz/$"]
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_HSTS_SECONDS = 0 if DEBUG else 31536000
@@ -183,21 +255,29 @@ LOGGING = {
 # Para produccion se lee del entorno; si falta algo se cae a consola y se avisa
 # con un warning, porque en silencio el enlace nunca llegaria a nadie.
 EMAIL_HOST = os.environ.get("DJANGO_EMAIL_HOST", "")
-EMAIL_PORT = os.environ.get("DJANGO_EMAIL_PORT", "")
+_puerto_email = os.environ.get("DJANGO_EMAIL_PORT", "587").strip()
+EMAIL_PORT = int(_puerto_email) if _puerto_email else 587
 EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_PASSWORD", "")
-EMAIL_USE_TLS = os.environ.get("DJANGO_EMAIL_USE_TLS", "") == "1"
+EMAIL_USE_TLS = _flag("DJANGO_EMAIL_USE_TLS", True)
+EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = os.environ.get(
     "DJANGO_DEFAULT_FROM_EMAIL", "Apuntes U <no-reply@facultad.local>"
 )
 
-if EMAIL_HOST and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+
+if BREVO_API_KEY:
+    EMAIL_BACKEND = "anymail.backends.brevo.EmailBackend"
+    ANYMAIL = {"BREVO_API_KEY": BREVO_API_KEY}
+elif EMAIL_HOST and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
     if not DEBUG:
         logger = logging.getLogger("config.settings")
         logger.warning(
-            "Faltan DJANGO_EMAIL_HOST/USER/PASSWORD: la recuperacion de contrasena "
-            "se imprimira en consola y no llegara a ningun buzon."
+            "Faltan BREVO_API_KEY o DJANGO_EMAIL_HOST/USER/PASSWORD: la "
+            "recuperacion de contrasena se imprimira en consola y no llegara "
+            "a ningun buzon."
         )

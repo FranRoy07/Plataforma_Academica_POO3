@@ -2031,7 +2031,7 @@ class ValidadoresDeFotoTests(SimpleTestCase):
 
 
 class LimitesDeArchivosTests(DatosDePruebaMixin, TestCase):
-    """Tope de 5 archivos totales y grabaciones de hasta 50 MB."""
+    """Tope de 5 archivos totales y grabaciones de hasta 45 MB."""
 
     def _datos(self, titulo, total_formularios, **extra):
         datos = {
@@ -2149,7 +2149,7 @@ class LimitesDeArchivosTests(DatosDePruebaMixin, TestCase):
             )
         )
 
-    def test_rechaza_una_grabacion_de_mas_de_50_mb(self):
+    def test_rechaza_una_grabacion_de_mas_de_45_mb(self):
         self.client.force_login(self.user)
         enorme = SimpleUploadedFile(
             "clase.mp3",
@@ -2163,7 +2163,7 @@ class LimitesDeArchivosTests(DatosDePruebaMixin, TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "supera el limite de 50 MB")
+        self.assertContains(response, "supera el limite de 45 MB")
         self.assertFalse(
             Apunte.objects.filter(titulo="Grabacion gigante").exists()
         )
@@ -2437,3 +2437,47 @@ class PreviewGrabacionesTests(DatosDePruebaMixin, TestCase):
         self.assertEqual(
             icono_para_extension("clase.webm"), "bi-file-earmark-play"
         )
+
+
+class HealthzTests(TestCase):
+    def test_healthz_responde_ok(self):
+        response = self.client.get(reverse("healthz"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"ok")
+
+
+class FotoPerfilTests(DatosDePruebaMixin, TestCase):
+    def _poner_foto(self):
+        self.user.foto_perfil = archivo_png("foto.png")
+        self.user.save()
+
+    def test_get_avatar_url_usa_la_vista_de_foto(self):
+        self._poner_foto()
+
+        self.assertEqual(
+            self.user.get_avatar_url,
+            reverse("foto_perfil", kwargs={"username": self.user.username}),
+        )
+
+    def test_la_vista_sirve_la_foto(self):
+        self._poner_foto()
+
+        response = self.client.get(
+            reverse("foto_perfil", kwargs={"username": self.user.username})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/png")
+        contenido = b"".join(response.streaming_content)
+        response.close()
+        esperado = self.user.foto_perfil.read()
+        self.user.foto_perfil.close()
+        self.assertEqual(contenido, esperado)
+
+    def test_sin_foto_da_404(self):
+        response = self.client.get(
+            reverse("foto_perfil", kwargs={"username": self.user.username})
+        )
+
+        self.assertEqual(response.status_code, 404)

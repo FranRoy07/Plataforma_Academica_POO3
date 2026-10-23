@@ -11,10 +11,11 @@ apunte nunca debe depender de que la preview se pueda generar.
 
 import logging
 import secrets
+from io import BytesIO
 from pathlib import Path
 
-from django.conf import settings
 from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 
 from .validators import EXTENSIONES_AUDIO, EXTENSIONES_VIDEO
 
@@ -75,35 +76,36 @@ def icono_para_extension(nombre):
     }.get(extension_de(nombre), "bi-file-earmark")
 
 
-def _abrir_documento(ruta):
-    import pypdfium2
-
-    return pypdfium2.PdfDocument(ruta)
-
-
-def _guardar_imagen(pagina, destino: Path, ancho_maximo=ANCHO_MAXIMO):
+def _png_de_imagen(imagen, ancho_maximo=ANCHO_MAXIMO):
+    """Redimensiona y serializa una imagen PIL como PNG en memoria."""
     from PIL import Image
-
-    imagen = pagina.render(scale=2).to_pil().convert("RGB")
 
     if imagen.width > ancho_maximo:
         alto = round(imagen.height * ancho_maximo / imagen.width)
         imagen = imagen.resize((ancho_maximo, alto), Image.LANCZOS)
+    buffer = BytesIO()
+    imagen.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
 
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    imagen.save(destino, format="PNG", optimize=True)
+
+def _renderizar_pdf(contenido, ancho_maximo=ANCHO_MAXIMO):
+    import pypdfium2
+
+    documento = pypdfium2.PdfDocument(contenido)
+    try:
+        pagina = documento[0]
+        return _png_de_imagen(
+            pagina.render(scale=2).to_pil().convert("RGB"), ancho_maximo
+        )
+    finally:
+        documento.close()
 
 
-def _guardar_archivo_imagen(ruta_origen, destino: Path, ancho_maximo=ANCHO_MAXIMO):
+def _renderizar_imagen(contenido, ancho_maximo=ANCHO_MAXIMO):
     from PIL import Image
 
-    with Image.open(ruta_origen) as original:
-        imagen = original.convert("RGB")
-        if imagen.width > ancho_maximo:
-            alto = round(imagen.height * ancho_maximo / imagen.width)
-            imagen = imagen.resize((ancho_maximo, alto), Image.LANCZOS)
-        destino.parent.mkdir(parents=True, exist_ok=True)
-        imagen.save(destino, format="PNG", optimize=True)
+    with Image.open(BytesIO(contenido)) as original:
+        return _png_de_imagen(original.convert("RGB"), ancho_maximo)
 
 
 def generar_preview(apunte, ancho_maximo=ANCHO_MAXIMO):
@@ -130,45 +132,33 @@ def generar_preview(apunte, ancho_maximo=ANCHO_MAXIMO):
         logger.warning("Preview omitida: %s no admite miniatura", nombre_archivo)
         return False
 
-    destino = None
     try:
-        ruta = apunte.archivo.path
-        nombre = f"{secrets.token_hex(8)}_{PREVIEW_NOMBRE}"
-        destino = Path(settings.MEDIA_ROOT) / "previews" / nombre
+        with apunte.archivo.open("rb") as archivo:
+            contenido = archivo.read()
         if es_pdf(nombre_archivo):
-            documento = _abrir_documento(ruta)
-            try:
-                pagina = documento[0]
-                _guardar_imagen(pagina, destino, ancho_maximo=ancho_maximo)
-            finally:
-                documento.close()
+            png = _renderizar_pdf(contenido, ancho_maximo=ancho_maximo)
         else:
-            _guardar_archivo_imagen(ruta, destino, ancho_maximo=ancho_maximo)
+            png = _renderizar_imagen(contenido, ancho_maximo=ancho_maximo)
+        nombre = f"{secrets.token_hex(8)}_{PREVIEW_NOMBRE}"
+        apunte.preview_pdf.save(nombre, ContentFile(png), save=False)
     except Exception as error:  # noqa: BLE001 - ver docstring
         # No se toca la preview anterior: si el PDF nuevo esta corrupto, la
         # imagen que ya funcionaba sigue siendo mejor que ninguna.
-        if destino is not None:
-            try:
-                destino.unlink(missing_ok=True)
-            except OSError:
-                pass
         logger.warning(
             "No se pudo generar la preview de %s: %s", apunte.pk, error
         )
         return False
 
-    apunte.preview_pdf.name = f"previews/{nombre}"
     if anterior and anterior != apunte.preview_pdf.name:
         borrar_preview_anterior(anterior)
     return True
 
 
 def borrar_preview_anterior(nombre):
-    """Borra el archivo fisico de una preview. Nunca levanta excepcion."""
+    """Borra la preview del almacenamiento. Nunca levanta excepcion."""
     try:
-        ruta = Path(settings.MEDIA_ROOT) / nombre
-        if ruta.is_file():
-            ruta.unlink()
+        if default_storage.exists(nombre):
+            default_storage.delete(nombre)
     except Exception as error:  # noqa: BLE001 - ver docstring
         logger.warning("No se pudo borrar la preview %s: %s", nombre, error)
 

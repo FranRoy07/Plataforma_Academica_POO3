@@ -13,7 +13,7 @@ from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
 TAMANIO_MAXIMO_ARCHIVO = 10 * 1024 * 1024  # 10 MB
-TAMANIO_MAXIMO_GRABACION = 50 * 1024 * 1024  # 50 MB para audio/video
+TAMANIO_MAXIMO_GRABACION = 45 * 1024 * 1024  # 45 MB para audio/video
 TAMANIO_MAXIMO_FOTO = 5 * 1024 * 1024  # 5 MB para la foto de perfil
 
 EXTENSIONES_AUDIO = {"mp3"}
@@ -97,7 +97,7 @@ def validar_url_youtube(url):
 def validar_tamanio_archivo(archivo):
     """Impide que un usuario llene el disco con un archivo enorme.
 
-    Las grabaciones (mp3/mp4/webm) admiten hasta 50 MB; el resto de los
+    Las grabaciones (mp3/mp4/webm) admiten hasta 45 MB; el resto de los
     formatos academicos se queda en 10 MB.
     """
     extension = Path(archivo.name or "").suffix.lower().lstrip(".")

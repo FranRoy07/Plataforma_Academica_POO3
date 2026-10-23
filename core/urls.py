@@ -6,6 +6,7 @@ from .forms import LoginForm, NuevaPasswordForm, RecuperarPasswordForm
 
 urlpatterns = [
     path("", views.ApunteListView.as_view(), name="home"),
+    path("healthz/", views.HealthzView.as_view(), name="healthz"),
     path("sw.js", views.ServiceWorkerView.as_view(), name="service_worker"),
     path(
         "api/buscar-academico/",
@@ -27,6 +28,11 @@ urlpatterns = [
         "perfiles/<str:username>/",
         views.PerfilPublicoView.as_view(),
         name="perfil_publico",
+    ),
+    path(
+        "perfiles/<str:username>/foto/",
+        views.FotoPerfilView.as_view(),
+        name="foto_perfil",
     ),
     # Colecciones de apuntes.
     path("colecciones/", views.ColeccionListView.as_view(), name="colecciones"),

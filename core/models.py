@@ -48,7 +48,7 @@ class UsuarioCustom(AbstractUser):
         del CDN, el servidor no toca la red.
         """
         if self.foto_perfil:
-            return self.foto_perfil.url
+            return reverse("foto_perfil", kwargs={"username": self.username})
         seed = urllib.parse.quote(self.username or "anonimo")
         return f"https://api.dicebear.com/7.x/identicon/svg?seed={seed}"
 
