@@ -99,6 +99,9 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 
+# PostgreSQL remoto (Neon recomendado). Usa la connection string con pooler
+# y, si viene con ?sslmode=require, dj-database-url lo respeta. Neon requiere
+# SSL; con DEBUG=False ssl_require queda True.
 if DATABASE_URL and not CORRIENDO_TESTS:
     DATABASES = {
         "default": dj_database_url.parse(

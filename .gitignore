@@ -9,6 +9,7 @@ venv/
 env/
 ENV/
 
+
 # Django
 db.sqlite3
 /media/*
@@ -25,6 +26,7 @@ resumen_funcionalidades.pdf
 !.env.example
 .vscode/
 .idea/
+.env.example
 
 # Test and tooling output
 .coverage

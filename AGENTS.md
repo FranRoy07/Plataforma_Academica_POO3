@@ -249,19 +249,14 @@ advertencia de `/media/` en "Trampas".
 - `Apunte.materia` es obligatorio y solo se creaba desde el admin: sin materias **no se puede publicar nada**. `cargar_datos_iniciales` lo resuelve con `update_or_create`, es **idempotente** (reejecutable sin duplicar). La lista `PLAN` (`core/management/commands/cargar_datos_iniciales.py`) declara las materias por carrera, con su año en cada una; `CARRERAS` declara las 3 carreras. Correlo tras `migrate`.
 - `db.sqlite3` está gitignored: un clone nuevo arranca sin datos. Corré `migrate` + `cargar_datos_iniciales` + `createsuperuser`.
 
-## Despliegue (Render + Supabase)
+## Despliegue (Render + Neon)
 
 - `render.yaml` define el web service free: build con `collectstatic`, arranque con gunicorn y health check en `/healthz/`.
-- `DATABASE_URL` apunta a PostgreSQL de Supabase; sin esa variable la app sigue usando SQLite. Render agrega
-  `RENDER_EXTERNAL_HOSTNAME` a `ALLOWED_HOSTS` y `CSRF_TRUSTED_ORIGINS` automáticamente.
-- Media en Supabase Storage con bucket privado (`SUPABASE_STORAGE_BUCKET` + `SUPABASE_S3_*`); el admin recibe
-  URLs firmadas y la app sirve los archivos por sus vistas. La foto de perfil usa `FotoPerfilView`
-  (`/perfiles/<username>/foto/`), no `.url` directa.
-- `STORAGES` usa WhiteNoise `CompressedStaticFilesStorage` para estáticos y S3 para media. Las migraciones se
-  corren desde local contra Supabase; no hay `preDeployCommand`.
+- `DATABASE_URL` apunta a PostgreSQL de **Neon (free tier)**. Usá la **connection string con pooler**; si viene con `?sslmode=require` dejala tal cual. Sin esa variable la app sigue usando SQLite. Render agrega `RENDER_EXTERNAL_HOSTNAME` a `ALLOWED_HOSTS` y `CSRF_TRUSTED_ORIGINS` automáticamente.
+- Media opcional en **Supabase Storage** con bucket privado (`SUPABASE_STORAGE_BUCKET` + `SUPABASE_S3_*`); el admin recibe URLs firmadas y la app sirve los archivos por sus vistas. La foto de perfil usa `FotoPerfilView` (`/perfiles/<username>/foto/`), no `.url` directa. Si no se configura, la app usa el `FileSystemStorage` local.
+- `STORAGES` usa WhiteNoise `CompressedStaticFilesStorage` para estáticos y S3 para media si está configurado. Las migraciones se corren desde local contra la base remota (Neon); no hay `preDeployCommand`.
 - `BREVO_API_KEY` activa Anymail; `DJANGO_DEFAULT_FROM_EMAIL` debe ser un remitente verificado en Brevo.
-- Keepalive: cron-job.org pega a `/healthz/` de 08:00 a 01:00. El endpoint hace `SELECT 1`, responde 503 si la
-  base falla y queda exento de `SECURE_SSL_REDIRECT`.
+- Keepalive: cron-job.org pega a `/healthz/` de 08:00 a 01:00. El endpoint hace `SELECT 1`, responde 503 si la base falla y queda exento de `SECURE_SSL_REDIRECT`.
 
 ## PWA (instalable en el celular)
 
