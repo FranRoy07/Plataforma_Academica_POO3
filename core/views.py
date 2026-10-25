@@ -608,7 +608,10 @@ class ApunteDetailView(DetailView):
         context["estrellas_rango"] = range(1, 6)
         for calificacion in calificaciones:
             calificacion.estrellas = _estrellas(calificacion.puntuacion)
-        context["es_autor"] = apunte.usuario_id == self.request.user.id
+        context["es_autor"] = (
+            self.request.user.is_authenticated
+            and apunte.usuario_id == self.request.user.id
+        )
         context["puede_editar_apunte"] = context["es_autor"] or (
             self.request.user.is_authenticated and self.request.user.is_staff
         )
@@ -619,12 +622,14 @@ class ApunteDetailView(DetailView):
         # Colecciones del propio usuario que ya contienen este apunte, para
         # poder agregarlo/quitar de una sin salir del detalle.
         if self.request.user.is_authenticated:
-            context["mis_colecciones"] = Coleccion.objects.filter(
-                usuario=self.request.user
-            ).annotate(
-                ya_lo_tiene=Count(
-                    "apuntes", filter=Q(apuntes__pk=apunte.pk)
+            context["mis_colecciones"] = (
+                Coleccion.objects.filter(usuario=self.request.user)
+                .annotate(
+                    ya_lo_tiene=Count(
+                        "apuntes", filter=Q(apuntes__pk=apunte.pk)
+                    )
                 )
+                .order_by("-fecha_creacion")
             )
         return context
 
@@ -1068,6 +1073,24 @@ class ColeccionDetailView(DetailView):
             apuntes = _apuntes_visibles(apuntes, self.request.user)
         context["apuntes"] = apuntes.order_by("-fecha_creacion")
         context["es_duenio"] = es_duenio
+        if es_duenio:
+            ya_en_coleccion = coleccion.apuntes.values("pk")
+            disponibles = _apuntes_visibles(
+                Apunte.objects.select_related("materia", "usuario", "carrera").prefetch_related(
+                    "materia__carreras_en__carrera"
+                ),
+                self.request.user,
+            ).exclude(pk__in=ya_en_coleccion)
+            if coleccion.es_publico:
+                disponibles = disponibles.exclude(es_publico=False, usuario=self.request.user)
+            busqueda = self.request.GET.get("q", "").strip()
+            if busqueda:
+                disponibles = disponibles.filter(
+                    Q(titulo__icontains=busqueda)
+                    | Q(materia__nombre__icontains=busqueda)
+                )
+            context["apuntes_disponibles"] = disponibles.order_by("-fecha_creacion")
+            context["busqueda_disponibles"] = busqueda
         return context
 
 
