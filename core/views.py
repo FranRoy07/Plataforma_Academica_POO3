@@ -309,9 +309,7 @@ class HealthzView(View):
             return HttpResponse(
                 "error", status=503, content_type="text/plain; charset=utf-8"
             )
-        return HttpResponse(
-            "ok", status=200, content_type="text/plain; charset=utf-8"
-        )
+        return HttpResponse(status=200)
 
 
 class ServiceWorkerView(View):

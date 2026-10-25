@@ -2444,7 +2444,7 @@ class HealthzTests(TestCase):
         response = self.client.get(reverse("healthz"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.content, b"ok")
+        self.assertEqual(response.content, b"")
 
 
 class FotoPerfilTests(DatosDePruebaMixin, TestCase):
