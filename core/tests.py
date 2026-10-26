@@ -2443,7 +2443,7 @@ class HealthzTests(TestCase):
     def test_healthz_responde_ok(self):
         response = self.client.get(reverse("healthz"))
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 204)
         self.assertEqual(response.content, b"")
 
 
