@@ -648,6 +648,17 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
             response, "https://www.youtube-nocookie.com/embed/abcdefghijk"
         )
 
+    def test_visor_pdf_permite_iframe_del_mismo_origen(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("apunte_visor", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["X-Frame-Options"], "SAMEORIGIN")
+        response.close()
+
     def test_detail_returns_404_for_missing_note(self):
         response = self.client.get(reverse("apunte_detail", kwargs={"pk": 9999}))
 

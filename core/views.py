@@ -25,7 +25,10 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.clickjacking import xframe_options_exempt
+from django.views.decorators.clickjacking import (
+    xframe_options_exempt,
+    xframe_options_sameorigin,
+)
 from django.views.generic import (
     CreateView,
     DeleteView,
@@ -722,6 +725,7 @@ class ApunteArchivoView(LoginRequiredMixin, DetailView):
         return _servir_archivo(apunte.archivo)
 
 
+@method_decorator(xframe_options_sameorigin, name="dispatch")
 class ApunteArchivoVisorView(LoginRequiredMixin, DetailView):
     """Muestra el archivo principal embebido (estilo Drive). Solo con sesion."""
 
@@ -758,6 +762,7 @@ class ArchivoAdjuntoView(LoginRequiredMixin, DetailView):
         return _servir_archivo(archivo.archivo)
 
 
+@method_decorator(xframe_options_sameorigin, name="dispatch")
 class ArchivoAdjuntoVisorView(LoginRequiredMixin, DetailView):
     """Muestra un archivo adicional embebido (estilo Drive)."""
 
