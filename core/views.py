@@ -304,7 +304,7 @@ class HealthzView(View):
     despierto. No toca datos ni requiere sesion.
     """
 
-    http_method_names = ["get"]
+    http_method_names = ["get", "head"]
 
     def get(self, request, *args, **kwargs):
         try:

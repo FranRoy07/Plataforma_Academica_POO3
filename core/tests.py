@@ -2478,6 +2478,12 @@ class HealthzTests(TestCase):
         self.assertEqual(response.status_code, 204)
         self.assertEqual(response.content, b"")
 
+    def test_healthz_acepta_head(self):
+        response = self.client.head(reverse("healthz"))
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.content, b"")
+
 
 class FotoPerfilTests(DatosDePruebaMixin, TestCase):
     def _poner_foto(self):
