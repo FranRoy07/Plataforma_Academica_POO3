@@ -23,7 +23,9 @@ from django.http import (
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.generic import (
     CreateView,
     DeleteView,
@@ -650,6 +652,8 @@ class PerfilView(LoginRequiredMixin, TemplateView):
         return context
 
 
+@method_decorator(xframe_options_exempt, name="dispatch")
+@method_decorator(xframe_options_exempt, name="dispatch")
 class ApuntePreviewView(DetailView):
     """Sirve la imagen de la primera pagina del PDF. Publico a proposito.
 
@@ -672,6 +676,7 @@ class ApuntePreviewView(DetailView):
         respuesta = HttpResponse(contenido, content_type="image/png")
         # El nombre del archivo evita que el navegador la vuelva a recargar de mas.
         respuesta["Content-Disposition"] = 'inline; filename="preview.png"'
+        respuesta["X-Frame-Options"] = "SAMEORIGIN"
         return respuesta
 
 

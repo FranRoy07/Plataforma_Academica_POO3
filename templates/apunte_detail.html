@@ -64,13 +64,9 @@
                   <figure class="au-preview mb-0">
                     <img class="au-preview-img"
                          src="{% url 'apunte_preview' apunte.pk %}"
-                         alt="Vista previa del archivo {{ apunte.titulo }}">
-                    <figcaption class="text-secondary small mt-2 mb-0">
-                      Vista previa del archivo.
-                      {% if not user.is_authenticated %}
-                        Iniciá sesión para ver el archivo completo y descargarlo.
-                      {% endif %}
-                    </figcaption>
+                         alt="Vista previa del PDF de {{ apunte.titulo }}"
+                         loading="lazy"
+                         onerror="this.closest('.au-preview') && this.closest('.au-preview').remove();">
                   </figure>
                 {% endif %}
               </div>

@@ -249,6 +249,52 @@
 
   instalarApp();
 
+  // Ocultar frame de error de Chrome en caso de previews
+  function eliminarSubFrameError() {
+    var candidatos = document.querySelectorAll('div');
+    for (var i = 0; i < candidatos.length; i++) {
+      var el = candidatos[i];
+      if (!el) continue;
+      if (el.id === 'sub-frame-error') {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        continue;
+      }
+      if (el.id && el.id.indexOf('sub-frame-error') !== -1) {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        continue;
+      }
+      var txt = el.textContent || '';
+      if (txt.indexOf('refused to connect') !== -1 && el.querySelector && (el.querySelector('.icon-generic') || el.querySelector('#sub-frame-error-details'))) {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        continue;
+      }
+      if (txt.indexOf("X-Frame-Options") !== -1 && txt.indexOf('deny') !== -1) {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }
+    }
+    var errores = document.querySelectorAll('#sub-frame-error, body > div[id^="sub-frame-error"], body > div[id*="sub-frame-error"], .crashed-frame');
+    errores.forEach(function (el) {
+      if (el && el.parentNode) {
+        el.parentNode.removeChild(el);
+      } else if (el) {
+        el.style.display = 'none';
+      }
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', eliminarSubFrameError);
+  } else {
+    eliminarSubFrameError();
+  }
+  window.addEventListener('load', eliminarSubFrameError, { once: true });
+  setTimeout(eliminarSubFrameError, 200);
+  setTimeout(eliminarSubFrameError, 500);
+  setTimeout(eliminarSubFrameError, 1000);
+  setTimeout(eliminarSubFrameError, 2000);
+  var obs = new MutationObserver(eliminarSubFrameError);
+  try { obs.observe(document.documentElement || document.body, { childList: true, subtree: true }); } catch (e) {}
+  setInterval(eliminarSubFrameError, 150);
+
   // --- Service worker -----------------------------------------------------
   // Solo funciona en contexto seguro: https o localhost.
   if ("serviceWorker" in navigator && window.isSecureContext) {
@@ -621,3 +667,14 @@
   });
 })();
 
+
+// MutationObserver para eliminar sub-frame-error si aparece despues
+(function(){
+  var obs = new MutationObserver(function(){
+    var errores = document.querySelectorAll('#sub-frame-error, body > div[id^="sub-frame-error"], body > div[id*="sub-frame-error"], .crashed-frame');
+    errores.forEach(function(el){
+      if(el && el.parentNode) el.parentNode.removeChild(el);
+    });
+  });
+  try { obs.observe(document.documentElement || document.body, {childList: true, subtree: true}); } catch(e){}
+})();
