@@ -551,6 +551,11 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
         self.assertContains(
             response, "https://www.youtube-nocookie.com/embed/abcdefghijk"
         )
+        contenido = response.content.decode()
+        self.assertLess(
+            contenido.index(reverse("apunte_visor", kwargs={"pk": self.apunte.pk})),
+            contenido.index("https://www.youtube-nocookie.com/embed/abcdefghijk"),
+        )
         self.assertContains(response, "Descargar archivo")
         # El archivo ya no se enlaza a /media/: pasa por la vista con login.
         self.assertContains(
@@ -646,6 +651,22 @@ class PlataformaViewsTests(DatosDePruebaMixin, TestCase):
 
         self.assertContains(
             response, "https://www.youtube-nocookie.com/embed/abcdefghijk"
+        )
+
+    def test_detalle_muestra_pdf_completo_y_no_preview_separada(self):
+        self.apunte.preview_pdf = archivo_png("preview.png")
+        self.apunte.save(update_fields=["preview_pdf"])
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("apunte_detail", kwargs={"pk": self.apunte.pk})
+        )
+
+        self.assertContains(
+            response, reverse("apunte_visor", kwargs={"pk": self.apunte.pk})
+        )
+        self.assertNotContains(
+            response, reverse("apunte_preview", kwargs={"pk": self.apunte.pk})
         )
 
     def test_visor_pdf_permite_iframe_del_mismo_origen(self):

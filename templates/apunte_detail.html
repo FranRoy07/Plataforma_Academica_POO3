@@ -56,61 +56,10 @@
             </div>
           </div>
 
-          {# Vista previa (publica) y video al costado. El anonimo ve la 1.ª pagina, nunca el archivo completo. #}
-          {% if apunte.preview_pdf or apunte.url_youtube %}
-            <div class="row g-4 align-items-start au-media my-4">
-              <div class="{% if apunte.preview_pdf and apunte.url_youtube %}col-12 col-lg-6{% else %}col-12{% endif %}">
-                {% if apunte.preview_pdf %}
-                  <figure class="au-preview mb-0">
-                    <img class="au-preview-img"
-                         src="{% url 'apunte_preview' apunte.pk %}"
-                         alt="Vista previa del PDF de {{ apunte.titulo }}"
-                         loading="lazy"
-                         onerror="this.closest('.au-preview') && this.closest('.au-preview').remove();">
-                  </figure>
-                {% endif %}
-              </div>
-
-              <div class="{% if apunte.preview_pdf and apunte.url_youtube %}col-12 col-lg-6{% else %}col-12{% endif %}">
-                {% if user.is_authenticated %}
-                  {% with embed=apunte.url_youtube|youtube_embed %}
-                    {% if embed %}
-                      <div class="ratio ratio-16x9 rounded overflow-hidden">
-                        <iframe src="{{ embed }}" title="Video relacionado: {{ apunte.titulo }}"
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>
-                      </div>
-                      {% if not puede_editar_apunte %}
-                        <p class="text-secondary small mt-2 mb-0">
-                          <a class="text-decoration-none text-secondary" href="{% url 'reporte_nuevo' 'video' apunte.pk %}">
-                            <i class="bi bi-flag" aria-hidden="true"></i> Reportar el video
-                          </a>
-                        </p>
-                      {% endif %}
-                    {% endif %}
-                  {% endwith %}
-                {% elif apunte.url_youtube %}
-                  <div class="au-gate h-100 d-flex align-items-center">
-                    <div class="d-flex flex-column flex-sm-row align-items-sm-center gap-3">
-                      <span class="au-gate-icon" aria-hidden="true"><i class="bi bi-play-btn"></i></span>
-                      <div class="flex-grow-1">
-                        <h2 class="h5 mb-1">Video bloqueado para visitantes</h2>
-                        <p class="mb-0 text-secondary small">
-                          Este apunte tiene un video de YouTube. Iniciá sesión para
-                          verlo completo y acceder al archivo completo.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                {% endif %}
-              </div>
-            </div>
-          {% endif %}
-
           {% if user.is_authenticated %}
             <div class="fs-5">{{ apunte.descripcion|linebreaks }}</div>
 
-            {# Visor tipo Drive: el archivo se embebe desde la vista, no desde /media/. #}
+            {# Primero se muestra el archivo y debajo el video relacionado, si existe. #}
             {% if apunte.archivo.name|puede_previsualizar %}
               <div class="au-visor my-4">
                 {% if apunte.archivo.name|extension_archivo == "pdf" %}
@@ -137,6 +86,27 @@
               <div class="au-archivo-icono my-4 text-center">
                 <i class="bi {{ apunte.archivo.name|icono_archivo }} display-4" aria-hidden="true"></i>
                 <p class="text-secondary small mb-0">Este formato no se puede previsualizar. Descargalo para verlo.</p>
+              </div>
+            {% endif %}
+
+            {% if apunte.url_youtube %}
+              <div class="my-4">
+                {% with embed=apunte.url_youtube|youtube_embed %}
+                  {% if embed %}
+                    <div class="ratio ratio-16x9 rounded overflow-hidden">
+                      <iframe src="{{ embed }}" title="Video relacionado: {{ apunte.titulo }}"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                              referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>
+                    </div>
+                    {% if not puede_editar_apunte %}
+                      <p class="text-secondary small mt-2 mb-0">
+                        <a class="text-decoration-none text-secondary" href="{% url 'reporte_nuevo' 'video' apunte.pk %}">
+                          <i class="bi bi-flag" aria-hidden="true"></i> Reportar el video
+                        </a>
+                      </p>
+                    {% endif %}
+                  {% endif %}
+                {% endwith %}
               </div>
             {% endif %}
 
@@ -200,6 +170,21 @@
             {% endif %}
           {% else %}
             <div class="fs-5">{{ apunte.descripcion|truncatewords:40|linebreaks }}</div>
+
+            {% if apunte.url_youtube %}
+              <div class="au-gate d-flex align-items-center my-4">
+                <div class="d-flex flex-column flex-sm-row align-items-sm-center gap-3">
+                  <span class="au-gate-icon" aria-hidden="true"><i class="bi bi-play-btn"></i></span>
+                  <div class="flex-grow-1">
+                    <h2 class="h5 mb-1">Video bloqueado para visitantes</h2>
+                    <p class="mb-0 text-secondary small">
+                      Este apunte tiene un video de YouTube. Iniciá sesión para
+                      verlo completo y acceder al archivo completo.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            {% endif %}
 
             {# Boton visible pero deshabilitado: el anonimo sabe que es descargable. #}
             <div class="d-flex flex-wrap gap-2 mt-4">

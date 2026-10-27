@@ -80,10 +80,10 @@ carrera, año, autor, fecha y un extracto. Lo que exige sesión se decide en
   "Descargar archivo" y la lista de archivos adjuntos.
 - Anónimo: `{{ apunte.descripcion|truncatewords:40|linebreaks }}`, la tarjeta `.au-gate` con el CTA, y
   links a `{% url 'login' %}?next={{ request.path }}` y `{% url 'registro' %}`.
-- **La vista previa y el video viven en una fila de dos columnas** (`<div class="row ... au-media">`,
-  `col-lg-6` cada uno) para que la preview quede más chica y el video al costado; si no hay video, la
-  preview ocupa todo el ancho. La preview sigue siendo pública; el video se reemplaza por la `.au-gate`
-  "Video bloqueado para visitantes" para el anónimo (por eso esa cadena no se puede borrar).
+- El PDF completo se muestra en el visor embebido después de la descripción para usuarios autenticados;
+  la descarga sigue disponible como alternativa. La preview de la primera página no se muestra en el
+  detalle. El video sigue junto a la metadata; se reemplaza por la `.au-gate` "Video bloqueado para
+  visitantes" para el anónimo (por eso esa cadena no se puede borrar).
 
 Al agregar campos al detalle, decime vos si van del lado público o del lado bloqueado, y mantené el
 `{% if %}` en el template. **No** agregues `LoginRequiredMixin` a `ApunteDetailView`: el detalle es público
@@ -358,9 +358,8 @@ advertencia de `/media/` en "Trampas".
   de generar uno nuevo: cambiar el PDF no puede dejar la imagen de la página anterior dando vueltas.
 - En `ApunteUpdateView` la preview se regenera **solo si se subió un PDF nuevo**. Sin esa guarda, editar
   el título re-renderiza la imagen innecesamente.
-- En el detalle la preview ya no lleva recuadro: `.au-media .au-preview-img` usa `width: auto`,
-  `max-height: 24rem`, `object-fit: contain` y `margin-inline: auto` (sin `background-color`). Comparte
-  fila con el video; si no hay video, ocupa todo el ancho.
+- La preview se sigue generando y su ruta pública sigue disponible, pero no se presenta en el detalle;
+  allí el usuario autenticado puede leer el PDF completo en el visor junto a la descripción.
 - Tests: el `PDF` de `core/tests.py` **no es un PDF válido**, así que `generar_preview` devuelve `False` a
   propósito y eso es lo que asserta `test_generar_preview_no_rompe_con_un_pdf_invalido`. Para probar el
   camino feliz, `_escribir_pdf_valido` arma un PDF de una página a mano (xref incluido) y se sube primero
