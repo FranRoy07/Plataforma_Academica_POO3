@@ -37,6 +37,11 @@ urlpatterns = [
     # Colecciones de apuntes.
     path("colecciones/", views.ColeccionListView.as_view(), name="colecciones"),
     path(
+        "colecciones/explorar/",
+        views.ColeccionExplorarListView.as_view(),
+        name="colecciones_explorar",
+    ),
+    path(
         "colecciones/nueva/",
         views.ColeccionCreateView.as_view(),
         name="coleccion_nueva",

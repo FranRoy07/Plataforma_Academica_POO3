@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load apuntes_extras %}
+
+{% block title %}Explorar colecciones | Apuntes U{% endblock %}
+
+{% block content %}
+  <nav aria-label="Ruta de navegacion" class="mb-3">
+    <a class="btn btn-sm btn-link text-decoration-none px-0" href="{% url 'home' %}">
+      <i class="bi bi-arrow-left" aria-hidden="true"></i> Volver al inicio
+    </a>
+  </nav>
+
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <h1 class="au-hero-title mb-1">Explorar colecciones</h1>
+      <p class="text-secondary mb-0">Colecciones públicas armadas por la comunidad.</p>
+    </div>
+    <form method="get" class="d-flex gap-2">
+      <input type="text" class="form-control" name="q" value="{{ busqueda }}" placeholder="Buscar colecciones">
+      <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-search" aria-hidden="true"></i></button>
+      {% if busqueda %}<a class="btn btn-link text-decoration-none" href="{% url 'colecciones_explorar' %}">Limpiar</a>{% endif %}
+    </form>
+  </div>
+
+  <div class="row g-4">
+    {% for coleccion in colecciones %}
+      <div class="col-12 col-md-6 col-lg-4">
+        {% include "includes/coleccion_card.html" with coleccion=coleccion %}
+      </div>
+    {% empty %}
+      <div class="col-12">
+        <p class="text-secondary">No hay colecciones públicas para mostrar.</p>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% include "includes/paginacion.html" %}
+{% endblock %}

@@ -16,11 +16,20 @@
           {% endif %}
         </p>
       </div>
-      {% if user.is_authenticated %}
-        <a class="btn btn-primary flex-shrink-0" href="{% url 'apunte_nuevo' %}">
-          <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Compartir un apunte
+      <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+        <a class="btn btn-outline-primary" href="{% url 'colecciones_explorar' %}">
+          <i class="bi bi-compass" aria-hidden="true"></i> Explorar colecciones
         </a>
-      {% endif %}
+        {% if user.is_authenticated %}
+          <a class="btn btn-primary" href="{% url 'apunte_nuevo' %}">
+            <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Compartir un apunte
+          </a>
+        {% else %}
+          <a class="btn btn-primary" href="{% url 'login' %}?next={% url 'apunte_nuevo' %}">
+            <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Iniciar sesión para publicar
+          </a>
+        {% endif %}
+      </div>
     </div>
   </section>
 

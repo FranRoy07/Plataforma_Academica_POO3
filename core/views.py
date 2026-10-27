@@ -1013,6 +1013,32 @@ class FotoPerfilView(View):
         )
 
 
+class ColeccionExplorarListView(ListView):
+    model = Coleccion
+    template_name = "colecciones_explorar.html"
+    context_object_name = "colecciones"
+    paginate_by = 12
+
+    def get_queryset(self):
+        queryset = (
+            Coleccion.objects.filter(es_publico=True)
+            .select_related("usuario")
+            .annotate(total_apuntes=Count("apuntes"))
+            .order_by("-fecha_creacion")
+        )
+        busqueda = self.request.GET.get("q", "").strip()
+        if busqueda:
+            queryset = queryset.filter(
+                Q(titulo__icontains=busqueda) | Q(descripcion__icontains=busqueda)
+            )
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["busqueda"] = self.request.GET.get("q", "").strip()
+        return context
+
+
 class ColeccionListView(LoginRequiredMixin, ListView):
     """Colecciones del usuario en sesion."""
 
