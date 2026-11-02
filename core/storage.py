@@ -1,24 +1,16 @@
+import posixpath
+from uuid import uuid4
+
 from storages.backends.s3boto3 import S3Boto3Storage
-from botocore.config import Config
+from storages.utils import clean_name, get_available_overwrite_name
 
 
-class MediaStorage(S3Boto3Storage):
-    def __init__(self, *args, **kwargs):
-        kwargs.setdefault(
-            "config",
-            Config(
-                signature_version="s3v4",
-                s3={
-                    "addressing_style": "path",
-                    "payload_signing_enabled": True,
-                },
-            ),
-        )
-        super().__init__(*args, **kwargs)
-        self.config = Config(
-            signature_version="s3v4",
-            s3={
-                "addressing_style": "path",
-                "payload_signing_enabled": True,
-            },
-        )
+class SupabaseS3Storage(S3Boto3Storage):
+    """Genera claves únicas sin consultar HeadObject antes de cada carga."""
+
+    def get_available_name(self, name, max_length=None):
+        name = clean_name(name)
+        directory, filename = posixpath.split(name)
+        unique_directory = posixpath.join(directory, uuid4().hex)
+        unique_name = posixpath.join(unique_directory, filename)
+        return get_available_overwrite_name(unique_name, max_length)

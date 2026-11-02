@@ -183,7 +183,7 @@ if SUPABASE_STORAGE_BUCKET and not CORRIENDO_TESTS:
             "Faltan variables de Supabase Storage: " + ", ".join(faltantes)
         )
 
-    STORAGES["default"] = {"BACKEND": "storages.backends.s3boto3.S3Boto3Storage"}
+    STORAGES["default"] = {"BACKEND": "core.storage.SupabaseS3Storage"}
     AWS_STORAGE_BUCKET_NAME = SUPABASE_STORAGE_BUCKET
     AWS_ACCESS_KEY_ID = os.environ.get("SUPABASE_S3_ACCESS_KEY_ID", "")
     AWS_SECRET_ACCESS_KEY = os.environ.get("SUPABASE_S3_SECRET_ACCESS_KEY", "")

@@ -32,6 +32,7 @@ from .models import (
     UsuarioCustom,
 )
 from .previews import generar_preview, icono_para_extension, preview_bytes
+from .storage import SupabaseS3Storage
 from .validators import (
     TAMANIO_MAXIMO_ARCHIVO,
     TAMANIO_MAXIMO_FOTO,
@@ -56,6 +57,26 @@ def archivo_png(nombre="imagen.png"):
 
 def archivo_grabacion(nombre="clase.mp3", content_type="audio/mpeg"):
     return SimpleUploadedFile(nombre, b"ID3" + b"0" * 32, content_type=content_type)
+
+
+class SupabaseS3StorageTests(SimpleTestCase):
+    def test_asigna_claves_unicas_sin_comprobar_si_existen(self):
+        storage = SupabaseS3Storage()
+        with mock.patch.object(
+            storage, "exists", side_effect=AssertionError("No debe consultar S3")
+        ):
+            primera = storage.get_available_name(
+                "apuntes_archivos/parte2.pdf", max_length=100
+            )
+            segunda = storage.get_available_name(
+                "apuntes_archivos/parte2.pdf", max_length=100
+            )
+
+        self.assertNotEqual(primera, segunda)
+        self.assertEqual(Path(primera).name, "parte2.pdf")
+        self.assertEqual(Path(segunda).name, "parte2.pdf")
+        self.assertTrue(primera.startswith("apuntes_archivos/"))
+        self.assertTrue(segunda.startswith("apuntes_archivos/"))
 
 
 def carrera(nombre, sigla="", orden=0):
