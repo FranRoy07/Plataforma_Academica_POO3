@@ -78,6 +78,15 @@ class SupabaseS3StorageTests(SimpleTestCase):
         self.assertTrue(primera.startswith("apuntes_archivos/"))
         self.assertTrue(segunda.startswith("apuntes_archivos/"))
 
+    def test_respeta_la_longitud_maxima_del_campo(self):
+        storage = SupabaseS3Storage()
+        nombre = storage.get_available_name(
+            f"apuntes_archivos/{'a' * 90}.pdf", max_length=100
+        )
+
+        self.assertLessEqual(len(nombre), 100)
+        self.assertTrue(nombre.endswith(".pdf"))
+
 
 def carrera(nombre, sigla="", orden=0):
     """Devuelve la carrera del plan; la crea si el seed no la trajo."""

@@ -1,16 +1,30 @@
 import posixpath
 from uuid import uuid4
 
+from django.core.exceptions import SuspiciousFileOperation
+from django.core.files.utils import validate_file_name
 from storages.backends.s3boto3 import S3Boto3Storage
-from storages.utils import clean_name, get_available_overwrite_name
 
 
 class SupabaseS3Storage(S3Boto3Storage):
     """Genera claves únicas sin consultar HeadObject antes de cada carga."""
 
     def get_available_name(self, name, max_length=None):
-        name = clean_name(name)
+        name = posixpath.normpath(str(name).replace("\\", "/"))
+        validate_file_name(name, allow_relative_path=True)
         directory, filename = posixpath.split(name)
         unique_directory = posixpath.join(directory, uuid4().hex)
         unique_name = posixpath.join(unique_directory, filename)
-        return get_available_overwrite_name(unique_name, max_length)
+        if max_length is not None and len(unique_name) > max_length:
+            file_root, file_ext = posixpath.splitext(filename)
+            file_root = file_root[: -(len(unique_name) - max_length)]
+            if not file_root:
+                raise SuspiciousFileOperation(
+                    f'Storage cannot fit the filename "{unique_name}" '
+                    f"within the maximum length of {max_length}."
+                )
+            unique_name = posixpath.join(
+                unique_directory, f"{file_root}{file_ext}"
+            )
+        validate_file_name(unique_name, allow_relative_path=True)
+        return unique_name
