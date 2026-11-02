@@ -87,6 +87,18 @@ class SupabaseS3StorageTests(SimpleTestCase):
         self.assertLessEqual(len(nombre), 100)
         self.assertTrue(nombre.endswith(".pdf"))
 
+    def test_normaliza_nombres_con_tildes_para_supabase(self):
+        storage = SupabaseS3Storage()
+        nombre = storage.get_available_name(
+            "apuntes_pdf/Unidad_1_-_Ciclos_de_captación-ejecución_interrupci.pdf",
+            max_length=255,
+        )
+
+        self.assertTrue(nombre.isascii())
+        self.assertTrue(
+            nombre.endswith("Unidad_1_-_Ciclos_de_captacion-ejecucion_interrupci.pdf")
+        )
+
 
 def carrera(nombre, sigla="", orden=0):
     """Devuelve la carrera del plan; la crea si el seed no la trajo."""
