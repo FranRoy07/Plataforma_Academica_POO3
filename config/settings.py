@@ -183,7 +183,7 @@ if SUPABASE_STORAGE_BUCKET and not CORRIENDO_TESTS:
             "Faltan variables de Supabase Storage: " + ", ".join(faltantes)
         )
 
-    STORAGES["default"] = {"BACKEND": "core.storage.MediaStorage"}
+    STORAGES["default"] = {"BACKEND": "storages.backends.s3boto3.S3Boto3Storage"}
     AWS_STORAGE_BUCKET_NAME = SUPABASE_STORAGE_BUCKET
     AWS_ACCESS_KEY_ID = os.environ.get("SUPABASE_S3_ACCESS_KEY_ID", "")
     AWS_SECRET_ACCESS_KEY = os.environ.get("SUPABASE_S3_SECRET_ACCESS_KEY", "")
@@ -193,9 +193,10 @@ if SUPABASE_STORAGE_BUCKET and not CORRIENDO_TESTS:
     AWS_S3_SIGNATURE_VERSION = "s3v4"
     AWS_DEFAULT_ACL = None
     AWS_S3_FILE_OVERWRITE = False
-    AWS_QUERYSTRING_AUTH = False
+    AWS_QUERYSTRING_AUTH = True
+    AWS_QUERYSTRING_EXPIRE = 3600
+    AWS_S3_USE_SSL = True
     AWS_S3_VERIFY = True
-    AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=86400"}
 
 AUTH_USER_MODEL = "core.UsuarioCustom"
 LOGIN_URL = "login"
