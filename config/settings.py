@@ -175,6 +175,7 @@ if SUPABASE_STORAGE_BUCKET and not CORRIENDO_TESTS:
             "SUPABASE_S3_ENDPOINT_URL": os.environ.get(
                 "SUPABASE_S3_ENDPOINT_URL", ""
             ),
+            "SUPABASE_S3_REGION": os.environ.get("SUPABASE_S3_REGION", ""),
         }.items()
         if not valor.strip()
     ]
@@ -188,7 +189,7 @@ if SUPABASE_STORAGE_BUCKET and not CORRIENDO_TESTS:
     AWS_ACCESS_KEY_ID = os.environ.get("SUPABASE_S3_ACCESS_KEY_ID", "")
     AWS_SECRET_ACCESS_KEY = os.environ.get("SUPABASE_S3_SECRET_ACCESS_KEY", "")
     AWS_S3_ENDPOINT_URL = os.environ.get("SUPABASE_S3_ENDPOINT_URL", "")
-    AWS_S3_REGION_NAME = os.environ.get("SUPABASE_S3_REGION", "us-east-1")
+    AWS_S3_REGION_NAME = os.environ["SUPABASE_S3_REGION"].strip()
     AWS_S3_ADDRESSING_STYLE = "path"
     AWS_S3_SIGNATURE_VERSION = "s3v4"
     AWS_DEFAULT_ACL = None
