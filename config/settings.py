@@ -183,15 +183,12 @@ if SUPABASE_STORAGE_BUCKET and not CORRIENDO_TESTS:
             "Faltan variables de Supabase Storage: " + ", ".join(faltantes)
         )
 
-    STORAGES["default"] = {"BACKEND": "storages.backends.s3.S3Storage"}
+    STORAGES["default"] = {"BACKEND": "core.storage.MediaStorage"}
     AWS_STORAGE_BUCKET_NAME = SUPABASE_STORAGE_BUCKET
     AWS_ACCESS_KEY_ID = os.environ.get("SUPABASE_S3_ACCESS_KEY_ID", "")
     AWS_SECRET_ACCESS_KEY = os.environ.get("SUPABASE_S3_SECRET_ACCESS_KEY", "")
     AWS_S3_ENDPOINT_URL = os.environ.get("SUPABASE_S3_ENDPOINT_URL", "")
     AWS_S3_REGION_NAME = os.environ.get("SUPABASE_S3_REGION", "us-east-1")
-    AWS_S3_ADDRESSING_STYLE = "path"
-    AWS_S3_SIGNATURE_VERSION = "s3v4"
-    AWS_S3_USE_SSL = True
     AWS_DEFAULT_ACL = None
     AWS_S3_FILE_OVERWRITE = False
     AWS_QUERYSTRING_AUTH = False
