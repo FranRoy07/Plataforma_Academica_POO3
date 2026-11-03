@@ -675,6 +675,7 @@ html.au-vision-protanopia { filter: url("#au-protanopia"); }
 html.au-vision-deuteranopia { filter: url("#au-deuteranopia"); }
 html.au-vision-tritanopia { filter: url("#au-tritanopia"); }
 html.au-vision-contraste { filter: contrast(1.35) saturate(1.2); }
+html.au-vision-escala_grises { filter: grayscale(1); }
 
 #sub-frame-error,
 body > #sub-frame-error,

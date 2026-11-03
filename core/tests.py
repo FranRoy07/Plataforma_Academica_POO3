@@ -268,7 +268,14 @@ class AccesibilidadTests(SimpleTestCase):
         )
 
         self.assertIn('id="filtro-daltonismo"', html)
-        for valor in ("normal", "protanopia", "deuteranopia", "tritanopia", "contraste"):
+        for valor in (
+            "normal",
+            "protanopia",
+            "deuteranopia",
+            "tritanopia",
+            "contraste",
+            "escala_grises",
+        ):
             self.assertIn(f'value="{valor}"', html)
 
     def test_el_js_aplica_el_filtro_y_lo_persiste(self):
@@ -285,7 +292,13 @@ class AccesibilidadTests(SimpleTestCase):
             encoding="utf-8"
         )
 
-        for valor in ("protanopia", "deuteranopia", "tritanopia", "contraste"):
+        for valor in (
+            "protanopia",
+            "deuteranopia",
+            "tritanopia",
+            "contraste",
+            "escala_grises",
+        ):
             self.assertIn(f"html.au-vision-{valor}", css)
 
 
@@ -1129,6 +1142,84 @@ class ColeccionTests(DatosDePruebaMixin, TestCase):
         )
         self.assertEqual(response.status_code, 404)
         self.assertTrue(Coleccion.objects.filter(pk=coleccion.pk).exists())
+
+
+class ColeccionExplorarTests(DatosDePruebaMixin, TestCase):
+    def test_estado_vacio_invita_a_crear_una_coleccion_o_iniciar_sesion(self):
+        anonimo = self.client.get(reverse("colecciones_explorar"))
+        self.assertContains(anonimo, "Todavía no hay colecciones públicas")
+        self.assertContains(
+            anonimo,
+            f'href="{reverse("login")}?next={reverse("coleccion_nueva")}"',
+        )
+
+        self.client.force_login(self.user)
+        autenticado = self.client.get(reverse("colecciones_explorar"))
+        self.assertContains(autenticado, "Crear una colección")
+        self.assertContains(autenticado, reverse("coleccion_nueva"))
+
+    def test_estado_vacio_de_busqueda_ofrece_limpiar(self):
+        response = self.client.get(
+            reverse("colecciones_explorar"), {"q": "sin coincidencias"}
+        )
+
+        self.assertContains(response, "No encontramos colecciones")
+        self.assertContains(response, "Limpiar búsqueda")
+        self.assertNotContains(response, "Crear una colección")
+
+    def test_solo_el_duenio_ve_las_acciones_de_gestion(self):
+        coleccion = Coleccion.objects.create(
+            titulo="Colección pública", usuario=self.user, es_publico=True
+        )
+        coleccion.apuntes.add(self.apunte)
+        url = reverse("colecciones_explorar")
+
+        anonimo = self.client.get(url)
+        self.assertContains(anonimo, "Ver")
+        self.assertContains(anonimo, "Copiar enlace")
+        self.assertNotContains(anonimo, "Subir apunte a la colección")
+        self.assertNotContains(anonimo, "Editar")
+        self.assertNotContains(anonimo, "Eliminar")
+
+        otro = UsuarioCustom.objects.create_user(
+            username="otro", password="clave-segura-123"
+        )
+        self.client.force_login(otro)
+        visitante = self.client.get(url)
+        self.assertNotContains(visitante, "Subir apunte a la colección")
+        self.assertNotContains(visitante, "Editar")
+        self.assertNotContains(visitante, "Eliminar")
+
+        self.client.force_login(self.user)
+        dueno = self.client.get(url)
+        self.assertContains(dueno, "Subir apunte a la colección")
+        self.assertContains(dueno, "Editar")
+        self.assertContains(dueno, "Eliminar")
+
+    def test_muestra_solo_materias_y_apuntes_publicos_de_la_coleccion(self):
+        coleccion = Coleccion.objects.create(
+            titulo="Colección pública", usuario=self.user, es_publico=True
+        )
+        coleccion.apuntes.add(self.apunte)
+        materia_privada = Materia.objects.create(
+            nombre="Materia privada", codigo="PRIV"
+        )
+        apunte_privado = Apunte.objects.create(
+            titulo="Apunte privado",
+            descripcion="No debe filtrarse en explorar.",
+            archivo=archivo_pdf("privado.pdf"),
+            usuario=self.user,
+            materia=materia_privada,
+            es_publico=False,
+        )
+        coleccion.apuntes.add(apunte_privado)
+
+        response = self.client.get(reverse("colecciones_explorar"))
+
+        self.assertContains(response, "Programación")
+        self.assertNotContains(response, "Materia privada")
+        self.assertContains(response, "1 apunte")
+        self.assertNotContains(response, "2 apuntes")
 
 
 class FiltroPrivadoTests(DatosDePruebaMixin, TestCase):

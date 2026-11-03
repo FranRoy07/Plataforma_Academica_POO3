@@ -512,7 +512,13 @@
   var selector = document.getElementById("filtro-daltonismo");
   if (!selector) return;
 
-  var VALORES = ["protanopia", "deuteranopia", "tritanopia", "contraste"];
+  var VALORES = [
+    "protanopia",
+    "deuteranopia",
+    "tritanopia",
+    "contraste",
+    "escala_grises"
+  ];
 
   function aplicar(valor) {
     var html = document.documentElement;

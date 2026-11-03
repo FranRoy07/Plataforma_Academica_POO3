@@ -235,12 +235,13 @@ advertencia de `/media/` en "Trampas".
 ## Accesibilidad visual (daltonismo / contraste)
 
 - Selector `#filtro-daltonismo` en el footer de `base.html` con valores
-  `normal/protanopia/deuteranopia/tritanopia/contraste`.
+  `normal/protanopia/deuteranopia/tritanopia/contraste/escala_grises`.
 - `static/js/app.js` aplica la clase `au-vision-<valor>` al `<html>` y persiste en
   `localStorage["accesibilidad"]`; un script inline en el `<head>` la aplica **antes** del primer paint para
   evitar el flash.
 - `static/css/app.css` define `html.au-vision-{protanopia,deuteranopia,tritanopia,contraste}`; los tres
-  primeros usan los filtros SVG `#au-protanopia`/`#au-deuteranopia`/`#au-tritanopia` definidos en `base.html`.
+  primeros usan los filtros SVG `#au-protanopia`/`#au-deuteranopia`/`#au-tritanopia` definidos en `base.html`;
+  `escala_grises` aplica `grayscale(1)`.
 - `AccesibilidadTests` asserta el selector, las clases CSS y el JS. Si agregás un valor, sumalo en los tres
   lugares.
 

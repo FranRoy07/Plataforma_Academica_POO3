@@ -29,7 +29,38 @@
       </div>
     {% empty %}
       <div class="col-12">
-        <p class="text-secondary">No hay colecciones públicas para mostrar.</p>
+        <div class="card">
+          <div class="card-body text-center py-5">
+            <i class="bi bi-collection fs-1 text-secondary" aria-hidden="true"></i>
+            {% if busqueda %}
+              <h2 class="h5 mt-3">No encontramos colecciones</h2>
+              <p class="text-secondary mb-4">
+                Ninguna colección pública coincide con "{{ busqueda }}".
+              </p>
+              <a class="btn btn-outline-secondary" href="{% url 'colecciones_explorar' %}">
+                Limpiar búsqueda
+              </a>
+            {% else %}
+              <h2 class="h5 mt-3">Todavía no hay colecciones públicas</h2>
+              <p class="text-secondary mb-4">
+                {% if user.is_authenticated %}
+                  Creá una colección y compartila para que otras personas puedan encontrarla.
+                {% else %}
+                  Iniciá sesión para crear una colección y compartirla con la comunidad.
+                {% endif %}
+              </p>
+              {% if user.is_authenticated %}
+                <a class="btn btn-primary" href="{% url 'coleccion_nueva' %}">
+                  <i class="bi bi-plus-lg" aria-hidden="true"></i> Crear una colección
+                </a>
+              {% else %}
+                <a class="btn btn-primary" href="{% url 'login' %}?next={% url 'coleccion_nueva' %}">
+                  <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Iniciar sesión
+                </a>
+              {% endif %}
+            {% endif %}
+          </div>
+        </div>
       </div>
     {% endfor %}
   </div>

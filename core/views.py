@@ -10,7 +10,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.storage import default_storage
 from django.core.paginator import Paginator
 from django.db import DatabaseError, connection
-from django.db.models import Avg, Count, F, OuterRef, Q
+from django.db.models import Avg, Count, F, OuterRef, Prefetch, Q
 from django.forms import modelformset_factory
 from django.forms.models import BaseModelFormSet
 from django.http import (
@@ -1033,7 +1033,19 @@ class ColeccionExplorarListView(ListView):
         queryset = (
             Coleccion.objects.filter(es_publico=True)
             .select_related("usuario")
-            .annotate(total_apuntes=Count("apuntes"))
+            .annotate(
+                total_apuntes=Count(
+                    "apuntes", filter=Q(apuntes__es_publico=True)
+                )
+            )
+            .prefetch_related(
+                Prefetch(
+                    "apuntes",
+                    queryset=Apunte.objects.filter(es_publico=True)
+                    .select_related("materia")
+                    .order_by(),
+                )
+            )
             .order_by("-fecha_creacion")
         )
         busqueda = self.request.GET.get("q", "").strip()
@@ -1046,6 +1058,10 @@ class ColeccionExplorarListView(ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["busqueda"] = self.request.GET.get("q", "").strip()
+        for coleccion in context["colecciones"]:
+            coleccion.materias_visibles = sorted(
+                {apunte.materia.nombre for apunte in coleccion.apuntes.all()}
+            )
         return context
 
 
